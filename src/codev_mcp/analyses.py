@@ -86,22 +86,47 @@ def wavefront_error(
                 row["error"] = "calculation failed (input error or too few rays)"
             else:
                 out = res("Output")
-                row.update(
-                    rms_waves=float(out[0]),
-                    focus_shift=float(out[1]),
-                    strehl=float(out[4]),
-                    wavelength_nm=float(out[5]),
-                )
+                rms = float(out[0])
+                row.update(rms_waves=rms, focus_shift=float(out[1]), wavelength_nm=float(out[5]))
+                # CODE V's value is exactly the Marechal formula exp(-(2 pi W)^2),
+                # which collapses to ~0 well before the image does (6e-13 at
+                # 0.84 waves, where the PSF peak is really 0.028).
+                row["strehl_marechal"] = float(out[4]) if rms <= MARECHAL_LIMIT else None
+                if not best_focus:
+                    row["strehl_psf"] = _psf_strehl(cv, zoom, f, wavelength)
             rows.append(row)
         return _finish(
             rows,
             zoom=zoom,
             wavelength="polychromatic" if wavelength == 0 else wavelength,
             focus="best per field" if best_focus else "nominal",
-            note="Tilt removed. focus_shift is 0 at nominal focus.",
+            note="Tilt removed. focus_shift is 0 at nominal focus. strehl_marechal is "
+            f"exp(-(2 pi W)^2), given only up to {MARECHAL_LIMIT} waves RMS, where that "
+            "approximation holds. strehl_psf is the peak of the computed PSF relative to "
+            "a perfect lens, valid at any aberration level; it is computed at nominal "
+            "focus only.",
         )
 
     return engine.with_cv(fn)
+
+
+MARECHAL_LIMIT = 0.15  # waves RMS; Strehl about 0.4
+
+
+def _psf_strehl(cv: Any, zoom: int, field: int, wavelength: int) -> float | None:
+    """Strehl ratio from the PSF (PSF_1FLD output 8), or None if it fails.
+
+    Arguments follow the CODE V API guide: nominal focus, 128 grid, defaults
+    elsewhere, normalised intensity.
+    """
+    try:
+        res = cv.PSF_1FLD(zoom, field, wavelength, 1, 128, 0, 0, 0.0, 0, 1.0, 0, -1, 0.0)
+    except Exception:
+        return None
+    if float(res("Result")) < 0:
+        return None
+    value = float(res("Output")[7])
+    return value if 0.0 <= value <= 1.0 else None
 
 
 def mtf(

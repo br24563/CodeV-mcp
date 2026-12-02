@@ -4,7 +4,7 @@
 
 Indexes the HTML help for full-text search and loads the glass catalogs into
 one SQLite file. Nothing vendor-derived ships with this package; the database
-is written to your user profile and stays on your machine. No CODE V session
+is written under ~/codev-mcp (see paths.py) and stays on your machine. No CODE V session
 is started and no licence is used.
 """
 
@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
-from codev_mcp.reference import SCHEMA_VERSION, db_path, find_install_dir
+from codev_mcp.reference import SCHEMA_VERSION, build_path, find_install_dir
 
 # Fraunhofer lines, micrometres
 LAMBDA_D, LAMBDA_F, LAMBDA_C = 0.5875618, 0.4861327, 0.6562725
@@ -283,7 +283,7 @@ def main() -> int:
     if not install or not install.is_dir():
         print("Could not find the CODE V install folder. Pass --codev-dir or set CODEV_DIR.", file=sys.stderr)
         return 1
-    print(json.dumps(build(install, db_path()), indent=2))
+    print(json.dumps(build(install, build_path()), indent=2))
     return 0
 
 

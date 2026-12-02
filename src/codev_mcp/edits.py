@@ -64,6 +64,17 @@ def _release(ops: Ops, kind: str, s: int, solve: str) -> dict:
     return ops.cmd(text)
 
 
+def _clear_aperture(ops: Ops, n: str) -> float | None:
+    """Circular clear aperture, or None when the surface has none.
+
+    CODE V answers (CIR Sk) on such a surface with 0 and the warning
+    "Aperture has not been defined"; that warning comes from this read-back,
+    not from the caller's edit, so it is kept out of the envelope.
+    """
+    value, undefined = ops.eva_expecting(f"(CIR {n})", "Aperture has not been defined")
+    return None if undefined else value
+
+
 def _surface_state(ops: Ops, s: int) -> dict:
     n = _name(ops, s)
     return {
@@ -71,7 +82,9 @@ def _surface_state(ops: Ops, s: int) -> dict:
         "radius": ops.eva(f"(RDY {n})"),
         "thickness": ops.eva(f"(THI {n})"),
         "glass": ops.eva(f"(GLA {n})"),
-        "clear_aperture": ops.eva(f"(CIR {n})"),
+        "clear_aperture": _clear_aperture(ops, n),
+        # No semi-diameter here: SD needs a ray trace, which fails (with
+        # errors) on intermediate lenses an edit can produce.
         "thickness_solve": _solve(ops, "THI", s),
         "curvature_solve": _solve(ops, "CUY", s),
     }

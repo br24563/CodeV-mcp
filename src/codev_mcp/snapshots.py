@@ -6,7 +6,9 @@ time. A restore is accepted only when the restored lens matches that
 fingerprint, so "restored" means verified, not just "RES returned".
 
 Snapshots live in ``<CODE V starting directory>/snapshots`` with an
-``index.json`` beside them, so they survive a server restart.
+``index.json`` beside them, so they survive a server restart. The default
+starting directory is the ``work`` folder under ``~/codev-mcp`` (see paths.py);
+snapshots from the old %TEMP% default are copied across the first time.
 """
 
 from __future__ import annotations
@@ -14,11 +16,13 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
 
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
+from codev_mcp.paths import LEGACY_START_DIR, default_start_dir
 
 AUTO_PREFIX = "auto-"
 KEEP_AUTO = 20
@@ -28,7 +32,24 @@ _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$")
 def _dir(engine: CodeVEngine) -> Path:
     d = Path(engine.start_dir) / "snapshots"
     d.mkdir(parents=True, exist_ok=True)
+    _adopt_legacy(engine, d)
     return d
+
+
+def _adopt_legacy(engine: CodeVEngine, d: Path) -> None:
+    """Copy snapshots from the old %TEMP% location the first time, once.
+
+    Only for the default starting directory, only when it has no snapshots of
+    its own yet, and by copying: the old files are left where they are.
+    """
+    if (d / "index.json").exists() or Path(engine.start_dir) != Path(default_start_dir()):
+        return
+    old = Path(LEGACY_START_DIR) / "snapshots"
+    if not (old / "index.json").is_file():
+        return
+    for f in old.iterdir():
+        if f.suffix in (".len", ".json") and f.is_file():
+            shutil.copy2(f, d / f.name)
 
 
 def _load_index(engine: CodeVEngine) -> dict[str, dict]:

@@ -59,7 +59,11 @@ async def main() -> int:
             # Manual's worked example: RMSSPOT(1,1,1,.01) on cooke1 = 0.008562
             ok &= abs(spot["results"][0]["rms_spot_diameter"] - 0.00856) < 2e-4
             wfe = await call("get_wavefront_error")
-            ok &= wfe["ok"] and all(0 < r["strehl"] <= 1 for r in wfe["results"])
+            ok &= wfe["ok"] and all(0 < r["strehl_psf"] <= 1 for r in wfe["results"])
+            # Marechal is withheld where it fails (fields 2 and 3 are ~0.7-0.8 waves).
+            ok &= wfe["results"][0]["strehl_marechal"] is not None
+            ok &= all(r["strehl_marechal"] is None for r in wfe["results"][1:])
+            ok &= abs(wfe["results"][0]["strehl_psf"] - wfe["results"][0]["strehl_marechal"]) < 0.05
             best = await call("get_wavefront_error", best_focus=True, fields=[1])
             ok &= best["ok"] and best["results"][0]["rms_waves"] <= wfe["results"][0]["rms_waves"]
             m = await call("get_mtf", frequencies=[20, 40], fields=[1, 3])

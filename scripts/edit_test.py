@@ -45,6 +45,9 @@ def main() -> int:
         r = edits.set_surface(eng, 6, None, 30.0, None, None, True)
         check("release_solves removes PIM and sets 30", r["ok"] and r["after"]["thickness"] == 30.0
               and r["after"]["thickness_solve"] == "", r)
+        check("no aperture warning from the read-back",
+              not any("Aperture has not been defined" in w for w in r["warnings"]), r["warnings"])
+        check("surface without an aperture reads as None", r["after"]["clear_aperture"] is None, r["after"])
         eng.command("PIM Yes")  # restore the image solve
 
         r = edits.set_surface(eng, 1, 0, None, None, None, False)
@@ -59,7 +62,8 @@ def main() -> int:
         check("glass unchanged after refusal", r["after"]["glass"] == "NBK7", r)
 
         r = edits.set_surface(eng, 1, None, None, None, 7.5, False)
-        check("clear aperture S1 -> 7.5", r["ok"] and r["after"]["clear_aperture"] == 7.5, r)
+        check("clear aperture S1 -> 7.5", r["ok"] and r["after"]["clear_aperture"] == 7.5
+              and r["before"]["clear_aperture"] == 7.0, r)
 
         r = edits.set_surface(eng, 2, 50.0, 5.0, "NOTAGLASS", None, False)
         applied = [a["field"] for a in r.get("applied", [])]

@@ -14,15 +14,24 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from codev_mcp.paths import LEGACY_DATA_DIR, data_dir
+
 SCHEMA_VERSION = 1
 BUILD_HINT = "Run `codev-mcp-build-data` to build it from your CODE V install."
 
 
+def build_path() -> Path:
+    """Where codev-mcp-build-data writes the database."""
+    return data_dir() / "reference.db"
+
+
 def db_path() -> Path:
-    base = os.environ.get("CODEV_MCP_DATA")
-    if not base:
-        base = os.path.join(os.environ.get("LOCALAPPDATA") or Path.home(), "codev-mcp")
-    return Path(base) / "reference.db"
+    """The database to read: the current location, else one built before the move."""
+    current = build_path()
+    legacy = LEGACY_DATA_DIR / "reference.db"
+    if not current.is_file() and not os.environ.get("CODEV_MCP_DATA") and legacy.is_file():
+        return legacy
+    return current
 
 
 def find_install_dir(progid: str | None = None) -> Path | None:

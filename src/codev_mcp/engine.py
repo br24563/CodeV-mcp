@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
+
+from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F401
 
 DEFAULT_PROGID = "CodeV.Application"
 MAX_OUTPUT_CHARS = 20_000
@@ -38,6 +39,14 @@ class _EventLog:
     def add(self, kind: str, text: str) -> None:
         with self._lock:
             getattr(self, kind).append(str(text).strip())
+
+    def discard_warnings(self, start: int, needle: str) -> int:
+        """Drop warnings at index >= start that contain ``needle``; return how many."""
+        with self._lock:
+            kept = [w for w in self.warnings[start:] if needle not in w]
+            dropped = len(self.warnings) - start - len(kept)
+            self.warnings[start:] = kept
+        return dropped
 
     def drain(self) -> dict[str, list[str]]:
         with self._lock:
@@ -77,11 +86,7 @@ def _clip(text: Any) -> tuple[str, bool]:
 class CodeVEngine:
     def __init__(self, progid: str | None = None, start_dir: str | None = None) -> None:
         self.progid = progid or os.environ.get("CODEV_PROGID") or DEFAULT_PROGID
-        self.start_dir = (
-            start_dir
-            or os.environ.get("CODEV_START_DIR")
-            or os.path.join(tempfile.gettempdir(), "codev-mcp")
-        )
+        self.start_dir = start_dir or os.environ.get("CODEV_START_DIR") or default_start_dir()
         self._cv: Any = None
         self._events_attached = False
         self._log = _EventLog()
@@ -334,6 +339,17 @@ class Ops:
         if new:
             raise CodeVError(f"{expression}: {'; '.join(new)}")
         return value
+
+    def eva_expecting(self, expression: str, warning: str) -> tuple[Any, bool]:
+        """Evaluate a read that may raise one known, harmless warning.
+
+        The warning is removed from the call's envelope (it was caused by our
+        own read-back, not by anything the caller asked for). Returns the value
+        and whether the warning occurred.
+        """
+        w0 = len(self._log.warnings)
+        value = self.eva(expression)
+        return value, self._log.discard_warnings(w0, warning) > 0
 
 
 def _coerce(value: Any) -> Any:

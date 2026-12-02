@@ -23,7 +23,7 @@ py -3.12 -m venv .venv
 ```
 
 Indexes your CODE V help for full-text search and loads your glass catalogs
-into `%LOCALAPPDATA%\codev-mcp\reference.db`. It finds the install from the
+into `%USERPROFILE%\codev-mcp\reference.db`. It finds the install from the
 COM registration (or pass `--codev-dir`), starts no CODE V session and uses no
 licence. It takes a few minutes. Nothing it produces is committed: the data
 comes from your own licensed install and stays on your machine. Until it is
@@ -150,7 +150,7 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 | `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list variables, couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
-| `get_wavefront_error` | RMS wavefront error and Strehl per field, nominal or best focus |
+| `get_wavefront_error` | RMS wavefront error per field, nominal or best focus, with Strehl from the PSF and (where valid) the Maréchal estimate |
 | `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 (radial) and 90 (tangential) |
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
@@ -173,9 +173,15 @@ CODE V is started on the first tool call that needs it, not when the server star
 | Variable | Default | Meaning |
 |---|---|---|
 | `CODEV_PROGID` | `CodeV.Application` | COM ProgID; set to pick a specific install |
-| `CODEV_START_DIR` | `%TEMP%\codev-mcp` | CODE V starting directory (recovery and listing files go here) |
+| `CODEV_START_DIR` | `<data folder>\work` | CODE V starting directory; snapshots and plots are kept under it. Snapshots from the earlier `%TEMP%\codev-mcp` default are copied here on first use |
 | `CODEV_DIR` | from the COM registration | CODE V install folder used by the reference build |
-| `CODEV_MCP_DATA` | `%LOCALAPPDATA%\codev-mcp` | Where the reference database is written |
+| `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | The data folder: reference database and the default working folder. A database built under the earlier `%LOCALAPPDATA%\codev-mcp` default is still read if none exists here |
+
+Avoid pointing either folder into `%LOCALAPPDATA%` or `%APPDATA%`. When the
+server runs inside a packaged Windows app, such as the Claude desktop app,
+Windows redirects new folders there into the app's private store. CODE V,
+which COM starts outside the app, then cannot see them: `StartCodeV` fails and
+snapshots cannot be saved or restored.
 
 ## Licensing note
 
