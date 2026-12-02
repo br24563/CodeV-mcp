@@ -35,13 +35,31 @@ works.
 ```powershell
 .venv\Scripts\python.exe scripts\reference_test.py
 .venv\Scripts\python.exe scripts\smoke_test.py
+.venv\Scripts\python.exe scripts\edit_test.py
 .venv\Scripts\python.exe scripts\mcp_client_test.py
 ```
 
 The first checks the reference data against published glass values and needs
-no licence. The second drives CODE V directly; the third launches the server
-over stdio and calls its tools the way an agent would. Those two take a
-licence seat for a few seconds.
+no licence. The second drives CODE V directly; the third exercises every edit
+tool on a sample lens, including a short optimization that must move the
+variables and nothing else; the last launches the server over stdio and calls
+its tools the way an agent would. The last three take a licence seat for a few
+seconds.
+
+## How edits are checked
+
+CODE V accepts some edits that it then ignores or turns into something else,
+with at most a warning. The edit tools guard against this:
+
+- Every change is read back; one that did not stick is a failure, and later
+  fields in the same call are not applied.
+- A value held by a solve (for example the PIM paraxial image thickness) is
+  refused unless `release_solves` is true. Without this, varying the PIM
+  thickness quietly deletes the image solve.
+- Variable codes are read from the lens listing (`LIS`), because the
+  `(VAR Ik)` database items go stale after a variable is frozen or coupled.
+- Making a glass variable replaces it with a fictitious glass model; the tool
+  says so.
 
 ## Register with Claude Code
 
@@ -60,6 +78,9 @@ claude mcp add codev -- C:\full\path\to\.venv\Scripts\python.exe -m codev_mcp
 | `open_lens` / `save_lens` | Restore or save a lens |
 | `get_system_summary` | Title, EFL, f-number, wavelengths, fields |
 | `get_surface_table` | Radius, thickness, glass, semi-diameter per surface |
+| `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
+| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list variables, couplings and solves |
+| `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error and Strehl per field, nominal or best focus |
 | `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 and 90 |
@@ -99,6 +120,7 @@ reports the version that actually answered.
 ## Layout
 
 - `src/codev_mcp/engine.py` — COM wrapper; one worker thread owns the COM object
+- `src/codev_mcp/edits.py` — lens edits with read-back checks
 - `src/codev_mcp/analyses.py` — typed analyses (RMSSPOT, RMS_1FLD, MTF_1FLD)
 - `src/codev_mcp/build_data.py` — builds the local reference database
 - `src/codev_mcp/reference.py` — manual search and glass lookup over that database

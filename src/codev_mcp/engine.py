@@ -130,6 +130,8 @@ class CodeVEngine:
             cv = wc.Dispatch(self.progid)
             self._events_attached = False
         cv.StartingDirectory = self.start_dir
+        # Default is 256 KB; a full LIS of a large lens can exceed it.
+        cv.MaxTextBufferSize = 4_000_000
         cv.StartCodeV()
         # StartCodeV returns even when the licence checkout failed, leaving a
         # session that silently ignores commands. Probe it before trusting it.
@@ -245,6 +247,15 @@ class CodeVEngine:
 
         return self._run(fn)
 
+    def with_ops(self, fn: Callable[["Ops"], dict]) -> dict:
+        """Run ``fn(ops)`` on the COM thread; see ``Ops`` for the helpers."""
+
+        def call() -> dict:
+            self._ensure_started()
+            return fn(Ops(self._cv, self._log))
+
+        return self._run(call)
+
     def with_cv(self, fn: Callable[[Any], dict]) -> dict:
         """Run ``fn(cv)`` on the COM thread with the live COM object.
 
@@ -289,6 +300,40 @@ class CodeVEngine:
             return {"stop_requested": True}
 
         return self._run(fn)
+
+
+class CodeVError(Exception):
+    """CODE V reported an error while evaluating something."""
+
+
+class Ops:
+    """Helpers for multi-step work on the COM thread.
+
+    Each call reports only the errors and warnings it caused, so a caller can
+    attribute a failure to the step that produced it.
+    """
+
+    def __init__(self, cv: Any, log: _EventLog) -> None:
+        self.cv = cv
+        self._log = log
+
+    def cmd(self, text: str) -> dict:
+        e0, w0 = len(self._log.errors), len(self._log.warnings)
+        output = str(self.cv.Command(text) or "")
+        return {
+            "output": output,
+            "errors": self._log.errors[e0:],
+            "warnings": self._log.warnings[w0:],
+        }
+
+    def eva(self, expression: str) -> Any:
+        """Evaluate, raising CodeVError instead of returning a stale value."""
+        e0 = len(self._log.errors)
+        value = _coerce(self.cv.EvaluateExpression(expression))
+        new = self._log.errors[e0:]
+        if new:
+            raise CodeVError(f"{expression}: {'; '.join(new)}")
+        return value
 
 
 def _coerce(value: Any) -> Any:

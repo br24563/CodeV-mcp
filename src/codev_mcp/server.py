@@ -7,14 +7,16 @@ the engine launches it (and takes a licence seat); ``stop_session`` releases it.
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Literal
 
 try:  # mcp 2.x
     from mcp.server.mcpserver import MCPServer
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
-from codev_mcp import analyses, reference
+from pydantic import BaseModel, Field
+
+from codev_mcp import analyses, edits, reference
 from codev_mcp.engine import CodeVEngine
 
 INSTRUCTIONS = """\
@@ -28,6 +30,10 @@ edit by reading the value back with `evaluate` or `get_surface_table`.
 Commands are CODE V command-line syntax; separate several with `;`. Values are
 read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
 Surface 0 is the object and the last surface is the image.
+
+To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
+`delete_surface` and `set_stop`, which confirm each change by reading it back,
+over raw commands. `list_variables` shows what optimization would vary.
 
 For image quality prefer `get_rms_spot`, `get_wavefront_error` and `get_mtf`,
 which return numbers, over parsing listing text from SPO, WAV or MTF.
@@ -172,6 +178,80 @@ def get_surface_table() -> dict[str, Any]:
         )
     result["surfaces"] = rows
     return result
+
+
+# -- edits --------------------------------------------------------------------
+
+
+class VariableChange(BaseModel):
+    surface: int = Field(description="Surface number (0 is the object).")
+    parameter: Literal["radius", "thickness", "glass"]
+    vary: bool = Field(description="True to make it an optimization variable, false to freeze it.")
+
+
+@mcp.tool()
+def set_surface(
+    surface: int,
+    radius: float | None = None,
+    thickness: float | None = None,
+    glass: str | None = None,
+    clear_aperture: float | None = None,
+    release_solves: bool = False,
+) -> dict[str, Any]:
+    """Change a surface's radius, thickness, glass or clear aperture, and confirm it.
+
+    Give only the fields to change. `radius` 0 means flat. `glass` is a
+    catalog name such as `NBK7_SCHOTT`, or `AIR`. Every change is read back;
+    one that did not stick is reported as a failure and later fields are not
+    applied. A thickness or curvature held by a solve (e.g. PIM on the last
+    thickness) is refused unless `release_solves` is true, which removes the
+    solve first. Returns before/after values and the new EFL.
+    """
+    return edits.set_surface(engine, surface, radius, thickness, glass, clear_aperture, release_solves)
+
+
+@mcp.tool()
+def set_variables(changes: list[VariableChange], release_solves: bool = False) -> dict[str, Any]:
+    """Make radii, thicknesses or glasses variable for optimization, or freeze them.
+
+    Each change is confirmed from the lens listing. Varying a value held by a
+    solve (e.g. the PIM image thickness) would delete the solve, so the whole
+    request is refused unless `release_solves` is true. Making a glass
+    variable replaces it with a fictitious glass model.
+    """
+    return edits.set_variables(engine, [c.model_dump() for c in changes], release_solves)
+
+
+@mcp.tool()
+def list_variables() -> dict[str, Any]:
+    """Current optimization variables, couplings and solves. Everything else is frozen."""
+    return edits.list_variables(engine)
+
+
+@mcp.tool()
+def insert_surface(
+    at: int,
+    radius: float | None = None,
+    thickness: float | None = None,
+    glass: str | None = None,
+) -> dict[str, Any]:
+    """Insert a surface before current surface `at`; later surfaces renumber up by one.
+
+    Without other arguments the new surface is flat, air and zero thickness.
+    """
+    return edits.insert_surface(engine, at, radius, thickness, glass)
+
+
+@mcp.tool()
+def delete_surface(surface: int) -> dict[str, Any]:
+    """Delete a surface (not the object or image); later surfaces renumber down by one."""
+    return edits.delete_surface(engine, surface)
+
+
+@mcp.tool()
+def set_stop(surface: int) -> dict[str, Any]:
+    """Move the aperture stop to `surface`."""
+    return edits.set_stop(engine, surface)
 
 
 # -- analyses -----------------------------------------------------------------

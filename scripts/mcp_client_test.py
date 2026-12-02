@@ -75,6 +75,18 @@ async def main() -> int:
             ok &= (await call("get_rms_spot", fields=[9]))["ok"] is False
             ok &= (await call("get_mtf", frequencies=[], fields=[1]))["ok"] is False
 
+            # Edit tools through the protocol, including the typed changes list.
+            ed = await call("set_surface", surface=2, thickness=5.4)
+            ok &= ed["ok"] and ed["after"]["thickness"] == 5.4
+            ok &= (await call("set_surface", surface=6, thickness=30))["ok"] is False  # PIM solve
+            sv = await call("set_variables", changes=[
+                {"surface": 1, "parameter": "radius", "vary": True},
+                {"surface": 2, "parameter": "thickness", "vary": True},
+            ])
+            ok &= sv["ok"] and all(x["now"] == "variable" for x in sv["results"])
+            lv = await call("list_variables")
+            ok &= {"surface": 1, "parameter": "radius"} in lv["variables"]
+
             ok &= (await call("run_command", command="thi s2 5.5"))["ok"]
             ok &= (await call("evaluate", expression="(THI S2)")).get("value") == 5.5
             # A bad database item must come back as a failure, not a stale value.
