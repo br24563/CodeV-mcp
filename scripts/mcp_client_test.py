@@ -92,12 +92,28 @@ async def main() -> int:
             # A bad database item must come back as a failure, not a stale value.
             bad = await call("evaluate", expression="(NOTANITEM)")
             ok &= bad["ok"] is False and "value" not in bad
-            ok &= (await call("start_long_command", command="aut; mxc 5; go"))["ok"]
+            pre = (await call("evaluate", expression="(THI S2)"))["value"]
+            long = await call("start_long_command", command="aut; mxc 5; go")
+            ok &= long["ok"] and long.get("snapshot", "").startswith("auto-")
             for _ in range(30):
                 poll = await call("poll_long_command", wait_s=2)
                 if not poll.get("executing"):
                     break
             ok &= poll["ok"] and not poll.get("executing")
+            # Plots come back as image content after a JSON summary.
+            pl = await session.call_tool("plot", {"kind": "layout", "max_pixels": 800})
+            kinds = [c.type for c in pl.content]
+            print("--- plot layout:", kinds)
+            ok &= kinds[0] == "text" and json.loads(pl.content[0].text)["ok"] and "image" in kinds[1:]
+            bad = await session.call_tool("plot", {"kind": "spot", "settings": "NOTACOMMAND"})
+            ok &= [c.type for c in bad.content] == ["text"] and not json.loads(bad.content[0].text)["ok"]
+
+            # The automatic snapshot undoes the optimization, verified.
+            ok &= (await call("evaluate", expression="(THI S2)"))["value"] != pre  # AUT moved it
+            undo = await call("restore_snapshot", label=long["snapshot"])
+            ok &= undo["ok"] and (await call("evaluate", expression="(THI S2)"))["value"] == pre
+            ok &= any(x["label"] == long["snapshot"] for x in (await call("list_snapshots"))["snapshots"])
+            ok &= (await call("delete_snapshot", label=long["snapshot"]))["ok"]
             ok &= (await call("stop_session"))["ok"]
             print("MCP CLIENT TEST", "PASSED" if ok else "FAILED")
             return 0 if ok else 1

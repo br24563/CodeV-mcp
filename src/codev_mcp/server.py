@@ -10,13 +10,14 @@ import os
 from typing import Any, Literal
 
 try:  # mcp 2.x
-    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver import Image, MCPServer
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
+    from mcp.server.fastmcp import Image
 
 from pydantic import BaseModel, Field
 
-from codev_mcp import analyses, edits, reference
+from codev_mcp import analyses, edits, plots, reference, snapshots
 from codev_mcp.engine import CodeVEngine
 
 INSTRUCTIONS = """\
@@ -34,6 +35,11 @@ Surface 0 is the object and the last surface is the image.
 To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
 `delete_surface` and `set_stop`, which confirm each change by reading it back,
 over raw commands. `list_variables` shows what optimization would vary.
+Take a `save_snapshot` before risky changes; long commands snapshot automatically.
+
+Use `plot` to look at the design: `layout` shows element shapes, edge
+thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
+`field_curves` show how the aberrations are balanced.
 
 For image quality prefer `get_rms_spot`, `get_wavefront_error` and `get_mtf`,
 which return numbers, over parsing listing text from SPO, WAV or MTF.
@@ -254,6 +260,44 @@ def set_stop(surface: int) -> dict[str, Any]:
     return edits.set_stop(engine, surface)
 
 
+# -- snapshots ----------------------------------------------------------------
+
+
+@mcp.tool()
+def save_snapshot(label: str | None = None, note: str | None = None, overwrite: bool = False) -> dict[str, Any]:
+    """Save the current lens under a label so it can be restored later.
+
+    Take one before a risky change. Without a label one is generated
+    (`snap-001`, ...). Snapshots persist across server restarts.
+    """
+    return snapshots.save_snapshot(engine, label, note, overwrite)
+
+
+@mcp.tool()
+def restore_snapshot(label: str) -> dict[str, Any]:
+    """Replace the current lens with a snapshot, and verify it matches what was saved.
+
+    Unsaved changes to the current lens are lost; snapshot it first if needed.
+    """
+    return snapshots.restore_snapshot(engine, label)
+
+
+@mcp.tool()
+def list_snapshots() -> dict[str, Any]:
+    """Saved snapshots, oldest first, with title, EFL and surface count. Never starts CODE V.
+
+    Labels starting `auto-` were taken automatically before long commands;
+    the newest 20 are kept.
+    """
+    return snapshots.list_snapshots(engine)
+
+
+@mcp.tool()
+def delete_snapshot(label: str) -> dict[str, Any]:
+    """Delete a snapshot and its file."""
+    return snapshots.delete_snapshot(engine, label)
+
+
 # -- analyses -----------------------------------------------------------------
 
 
@@ -294,11 +338,46 @@ def get_mtf(
 ) -> dict[str, Any]:
     """MTF modulation per field and spatial frequency, at azimuths 0 and 90.
 
-    `frequencies` are in cycles/mm at the image. Each row also gives the
+    `frequencies` are in cycles/mm at the image. For fields along Y,
+    azimuth 0 is radial and 90 is tangential. Each row also gives the
     diffraction-limit modulation at that frequency. Set `diffraction` false
     for geometrical MTF. `nrd` 0 uses CODE V's default of 60.
     """
     return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd)
+
+
+# -- plots --------------------------------------------------------------------
+
+
+@mcp.tool(structured_output=False)  # images are content items, not JSON
+def plot(
+    kind: Literal["layout", "ray_fan", "field_curves", "spot", "mtf", "psf"],
+    settings: str | None = None,
+    max_pixels: int = 1600,
+) -> list[Any]:
+    """Render a CODE V plot of the current lens and return it as an image.
+
+    - `layout`: 2D lens drawing with ray bundles (check element shapes,
+      edge thickness, clearances, vignetting)
+    - `ray_fan`: transverse ray aberration fans per field and wavelength
+    - `field_curves`: astigmatic field curves, distortion and lateral colour
+    - `spot`: spot diagrams per field
+    - `mtf`: MTF versus frequency per field
+    - `psf`: point spread function, one image per field
+
+    `settings` is optional option sub-commands placed before GO, e.g.
+    `MFR 100` for MTF or `NRD 41` for spot. Full-size PNGs are kept on disk
+    (paths in the summary); the returned images are scaled to `max_pixels`
+    on the long side. The first item is a JSON summary; check its `ok`. No
+    images are returned when `ok` is false.
+    """
+    result = plots.render(engine, kind, settings, max_pixels)
+    images = result.pop("images", [])
+    result["images"] = [info for _, info in images]
+    if not result["ok"]:
+        # A failed run may still draw a default plot; do not show it as the answer.
+        return [result]
+    return [result, *(Image(data=data, format="png") for data, _ in images)]
 
 
 # -- reference (no engine, no licence) ---------------------------------------
@@ -363,12 +442,23 @@ def search_glass(
 
 
 @mcp.tool()
-def start_long_command(command: str) -> dict[str, Any]:
+def start_long_command(command: str, snapshot: bool = True) -> dict[str, Any]:
     """Start a long-running command (e.g. `AUT; ...; GO`) without waiting.
 
-    Follow with `poll_long_command` until `executing` is false.
+    Follow with `poll_long_command` until `executing` is false. By default the
+    lens is snapshotted first (label in `snapshot`), so an optimization that
+    goes wrong can be undone with `restore_snapshot`; the command is not
+    started if that snapshot fails.
     """
-    return engine.async_start(command)
+    snap = None
+    if snapshot:
+        snap = snapshots.save_snapshot(engine, snapshots.auto_label(), f"before: {command[:120]}", True)
+        if not snap["ok"]:
+            return {**snap, "ok": False, "note": "Command not started because the snapshot failed."}
+    result = engine.async_start(command)
+    if snap:
+        result["snapshot"] = snap["label"]
+    return result
 
 
 @mcp.tool()

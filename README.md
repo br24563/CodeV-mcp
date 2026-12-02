@@ -36,15 +36,23 @@ works.
 .venv\Scripts\python.exe scripts\reference_test.py
 .venv\Scripts\python.exe scripts\smoke_test.py
 .venv\Scripts\python.exe scripts\edit_test.py
+.venv\Scripts\python.exe scripts\snapshot_test.py
+.venv\Scripts\python.exe scripts\plot_test.py
 .venv\Scripts\python.exe scripts\mcp_client_test.py
 ```
 
-The first checks the reference data against published glass values and needs
-no licence. The second drives CODE V directly; the third exercises every edit
-tool on a sample lens, including a short optimization that must move the
-variables and nothing else; the last launches the server over stdio and calls
-its tools the way an agent would. The last three take a licence seat for a few
-seconds.
+- `reference_test` checks the reference data against published glass values
+  and needs no licence.
+- `smoke_test` drives CODE V directly.
+- `edit_test` exercises every edit tool on a sample lens, including a short
+  optimization that must move the variables and nothing else.
+- `snapshot_test` saves, wrecks and restores a lens, and checks that a
+  restore that does not match its fingerprint is reported.
+- `plot_test` renders every plot kind from a deliberately long folder path.
+- `mcp_client_test` launches the server over stdio and calls its tools the
+  way an agent would.
+
+All but the first take a licence seat while they run.
 
 ## How edits are checked
 
@@ -61,11 +69,53 @@ with at most a warning. The edit tools guard against this:
 - Making a glass variable replaces it with a fictitious glass model; the tool
   says so.
 
+## Snapshots and plots
+
+Snapshots are `.len` files in `<starting directory>\snapshots` with an
+`index.json` holding a fingerprint of each lens (title, EFL, stop, counts and
+every surface's radius, thickness and glass). A restore is reported as
+successful only if the restored lens matches that fingerprint.
+`start_long_command` takes an `auto-` snapshot first, and the newest 20 of
+those are kept.
+
+Plots are written to `<starting directory>\plots` at full size, and the agent
+gets a copy scaled to `max_pixels` (1600 by default). Legacy plots (layout, ray
+fan, field curves, spot) go through `GRA` and `GCV`; charts (MTF, PSF) through
+`WGF`. CODE V truncates `GRA` file names beyond about 80 characters, so plot
+paths are kept short and relative to the starting directory.
+
 ## Register with Claude Code
 
 ```powershell
 claude mcp add codev -- C:\full\path\to\.venv\Scripts\python.exe -m codev_mcp
 ```
+
+By default this registers the server for the current project only.
+
+Any tool that needs CODE V starts its own background session and takes a
+licence seat until `stop_session` or the client disconnects. If you have one
+seat and the CODE V GUI open, those calls will fail with a licence error.
+
+To be asked before the tools that run arbitrary commands, write files or
+replace the current lens, add ask rules to the project's
+`.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "ask": [
+      "mcp__codev__run_command",
+      "mcp__codev__save_lens",
+      "mcp__codev__start_long_command",
+      "mcp__codev__restore_snapshot",
+      "mcp__codev__delete_snapshot"
+    ]
+  }
+}
+```
+
+An ask rule still asks under `bypassPermissions`. In a headless run
+(`claude -p`) there is no one to ask, so those calls are denied.
 
 ## Tools
 
@@ -83,8 +133,11 @@ claude mcp add codev -- C:\full\path\to\.venv\Scripts\python.exe -m codev_mcp
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error and Strehl per field, nominal or best focus |
-| `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 and 90 |
-| `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs |
+| `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 (radial) and 90 (tangential) |
+| `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
+| `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
+| `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
+| `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `reference_status` | Whether the reference data is built and what it holds |
 | `search_manual` / `read_manual_page` | Full-text search of the CODE V help, then read a page |
 | `lookup_glass` | nd, Vd, CTE, transmission range, properties and availability for a glass |
@@ -121,6 +174,8 @@ reports the version that actually answered.
 
 - `src/codev_mcp/engine.py` — COM wrapper; one worker thread owns the COM object
 - `src/codev_mcp/edits.py` — lens edits with read-back checks
+- `src/codev_mcp/snapshots.py` — named, fingerprinted lens snapshots
+- `src/codev_mcp/plots.py` — plots rendered to PNG
 - `src/codev_mcp/analyses.py` — typed analyses (RMSSPOT, RMS_1FLD, MTF_1FLD)
 - `src/codev_mcp/build_data.py` — builds the local reference database
 - `src/codev_mcp/reference.py` — manual search and glass lookup over that database

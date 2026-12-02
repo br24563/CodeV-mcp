@@ -136,7 +136,9 @@ def mtf(
             type="diffraction" if diffraction else "geometrical",
             frequency_units="cycles/mm at the image (cycles per angular unit if afocal)",
             note="Polychromatic, sine-wave object, nominal focus. Azimuth is the "
-            "orientation of the spatial frequency at the image, in degrees.",
+            "orientation of the spatial frequency at the image, in degrees. For fields "
+            "along Y, azimuth 0 is radial (R) and 90 is tangential (T), matching CODE V's "
+            "MTF chart.",
         )
 
     return engine.with_cv(fn)
