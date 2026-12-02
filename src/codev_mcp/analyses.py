@@ -10,9 +10,10 @@ Macro-PLUS Reference Manual (RMSSPOT).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from codev_mcp.engine import CodeVEngine
+from codev_mcp.engine import CodeVEngine, Ops
 
 # CVMTFTypeEnum, CVMTFWaveEnum, CVRMSFocusModeEnum (values from the type library)
 MTF_DIF, MTF_GEO = 0, 1
@@ -167,3 +168,87 @@ def mtf(
         )
 
     return engine.with_cv(fn)
+
+
+# -- field curves and distortion (FIE) -------------------------------------------
+
+_FIE_ROW = re.compile(r"^\s*(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+"
+                      r"(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$")
+
+
+def _parse_fie(text: str) -> dict[int, dict]:
+    """Parse FIE's listing into {zoom position: table}.
+
+    Columns per row: relative field, angle (deg) or object height, X-focus and
+    Y-focus at the image surface, the same two displaced by the axial
+    defocus, and distortion in per cent.
+    """
+    tables: dict[int, dict] = {}
+    current: dict | None = None
+    for line in text.splitlines():
+        if m := re.match(r"\s*POSITION\s+(\d+)", line):
+            current = {"rows": [], "field_column": None, "wavelength_nm": None, "units": None}
+            tables[int(m.group(1))] = current
+        if current is None:
+            continue
+        if m := re.search(r"WAVELENGTH\s+([\d.]+)\s*NM", line):
+            current["wavelength_nm"] = float(m.group(1))
+        if "RELATIVE" in line and "FOCUS" in line:
+            current["field_column"] = "object_height" if "OBJ" in line else "angle_deg"
+        if m := re.search(r"Units of focus are\s+(\w+)", line):
+            current["units"] = m.group(1).lower()
+        if m := _FIE_ROW.match(line):
+            rel, fld, x, y, _xd, _yd, dist = (float(v) for v in m.groups())
+            current["rows"].append({"relative_field": rel, "field": fld, "x_focus": x, "y_focus": y,
+                                    "distortion_percent": dist})
+    return tables
+
+
+def field_aberrations(engine: CodeVEngine, zoom: int) -> dict:
+    def fn(ops: Ops) -> dict:
+        _check(ops.cv, zoom)
+        r = ops.cmd("FIE; PLO NO; GO")
+        text = r["output"]
+        if "ROTATIONALLY SYMMETRIC FIELD ABERRATIONS" not in text:
+            return {"ok": False, "error_detail": "FIE did not produce the rotationally symmetric table; "
+                    "for a non-symmetric lens it produces a field map, which this tool does not read.",
+                    "listing_start": text[:1500]}
+        tables = _parse_fie(text)
+        table = tables.get(zoom)
+        if not table or not table["rows"]:
+            return {"ok": False, "error_detail": f"No field-curve table found for zoom position {zoom}.",
+                    "listing_start": text[:1500]}
+        axis = table["rows"][0]
+        rows = []
+        for row in table["rows"]:
+            rows.append({
+                "relative_field": row["relative_field"],
+                table["field_column"]: row["field"],
+                "distortion_percent": row["distortion_percent"],
+                # Focus positions relative to the image surface.
+                "sagittal_focus": row["x_focus"],
+                "tangential_focus": row["y_focus"],
+                # Relative to the on-axis focus: the field curves proper,
+                # independent of where the image surface is placed.
+                "sagittal_field_curve": row["x_focus"] - axis["x_focus"],
+                "tangential_field_curve": row["y_focus"] - axis["y_focus"],
+                "astigmatism": row["y_focus"] - row["x_focus"],
+            })
+        worst = max(rows, key=lambda x: abs(x["distortion_percent"]))
+        return {
+            "zoom": zoom,
+            "wavelength_nm": table["wavelength_nm"],
+            "focus_units": table["units"],
+            "field_column": table["field_column"],
+            "rows": rows,
+            "max_distortion": {"percent": worst["distortion_percent"], "relative_field": worst["relative_field"]},
+            "sign_convention": "Focus values are distances along the axis from the image surface to the "
+            "focus. Negative means the focus lies in front of the image surface, on the lens side; "
+            "positive means beyond it. Field curves are the same values measured from the on-axis "
+            "focus. astigmatism = tangential - sagittal. Positive distortion is pincushion, "
+            "negative is barrel.",
+            "note": "From CODE V's FIE option at the reference wavelength, in steps of 10% of the "
+            "maximum field (the first field is taken as the axis and the last as the maximum).",
+        }
+
+    return engine.with_ops(fn)

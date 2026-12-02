@@ -66,6 +66,8 @@ async def main() -> int:
             ok &= abs(wfe["results"][0]["strehl_psf"] - wfe["results"][0]["strehl_marechal"]) < 0.05
             best = await call("get_wavefront_error", best_focus=True, fields=[1])
             ok &= best["ok"] and best["results"][0]["rms_waves"] <= wfe["results"][0]["rms_waves"]
+            fa = await call("get_field_aberrations")
+            ok &= fa["ok"] and len(fa["rows"]) == 11 and abs(fa["max_distortion"]["percent"] - 1.24963) < 1e-4
             m = await call("get_mtf", frequencies=[20, 40], fields=[1, 3])
             ok &= m["ok"] and len(m["results"]) == 4
             ok &= all(

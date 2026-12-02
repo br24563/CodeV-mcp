@@ -41,7 +41,8 @@ Use `plot` to look at the design: `layout` shows element shapes, edge
 thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
 `field_curves` show how the aberrations are balanced.
 
-For image quality prefer `get_rms_spot`, `get_wavefront_error` and `get_mtf`,
+For image quality prefer `get_rms_spot`, `get_wavefront_error`, `get_mtf` and
+`get_field_aberrations` (distortion and field curves),
 which return numbers, over parsing listing text from SPO, WAV or MTF.
 
 Use `run_command` for anything that finishes in seconds. Use
@@ -331,6 +332,19 @@ def get_wavefront_error(
     focus only.
     """
     return analyses.wavefront_error(engine, zoom, wavelength, nrd, best_focus, fields)
+
+
+@mcp.tool()
+def get_field_aberrations(zoom: int = 1) -> dict[str, Any]:
+    """Distortion and astigmatic field curves across the field, from CODE V's FIE.
+
+    Rows at every 10% of the maximum field give distortion (%), the sagittal
+    (X) and tangential (Y) focus positions relative to the image surface, the
+    same measured from the on-axis focus (the field curves), and the
+    astigmatic difference. Read `sign_convention`: negative focus values lie
+    in front of the image surface, on the lens side. Reference wavelength only.
+    """
+    return analyses.field_aberrations(engine, zoom)
 
 
 @mcp.tool()

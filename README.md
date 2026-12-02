@@ -36,6 +36,7 @@ works.
 .venv\Scripts\python.exe scripts\reference_test.py
 .venv\Scripts\python.exe scripts\smoke_test.py
 .venv\Scripts\python.exe scripts\edit_test.py
+.venv\Scripts\python.exe scripts\field_test.py
 .venv\Scripts\python.exe scripts\snapshot_test.py
 .venv\Scripts\python.exe scripts\plot_test.py
 .venv\Scripts\python.exe scripts\mcp_client_test.py
@@ -46,6 +47,8 @@ works.
 - `smoke_test` drives CODE V directly.
 - `edit_test` exercises every edit tool on a sample lens, including a short
   optimization that must move the variables and nothing else.
+- `field_test` checks distortion and field curves against CODE V's own FIE
+  listing, including the sign convention.
 - `snapshot_test` saves, wrecks and restores a lens, and checks that a
   restore that does not match its fingerprint is reported.
 - `plot_test` renders every plot kind from a deliberately long folder path.
@@ -151,6 +154,7 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error per field, nominal or best focus, with Strehl from the PSF and (where valid) the Maréchal estimate |
+| `get_field_aberrations` | Distortion, sagittal and tangential field curves and astigmatism every 10% of the field |
 | `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 (radial) and 90 (tangential) |
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
@@ -200,7 +204,7 @@ reports the version that actually answered.
 - `src/codev_mcp/edits.py` — lens edits with read-back checks
 - `src/codev_mcp/snapshots.py` — named, fingerprinted lens snapshots
 - `src/codev_mcp/plots.py` — plots rendered to PNG
-- `src/codev_mcp/analyses.py` — typed analyses (RMSSPOT, RMS_1FLD, MTF_1FLD)
+- `src/codev_mcp/analyses.py` — typed analyses (RMSSPOT, RMS_1FLD, PSF_1FLD, MTF_1FLD, FIE)
 - `src/codev_mcp/build_data.py` — builds the local reference database
 - `src/codev_mcp/reference.py` — manual search and glass lookup over that database
 - `src/codev_mcp/server.py` — MCP tool definitions
