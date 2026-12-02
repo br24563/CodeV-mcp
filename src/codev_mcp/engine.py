@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
@@ -83,8 +84,26 @@ def _clip(text: Any) -> tuple[str, bool]:
     return text[:MAX_OUTPUT_CHARS], True
 
 
+DEFAULT_IDLE_MINUTES = 20.0
+
+
+def _idle_seconds_from_env() -> float | None:
+    """CODEV_IDLE_MINUTES (default 20); 0 or less turns the timeout off."""
+    raw = os.environ.get("CODEV_IDLE_MINUTES")
+    try:
+        minutes = float(raw) if raw not in (None, "") else DEFAULT_IDLE_MINUTES
+    except ValueError:
+        minutes = DEFAULT_IDLE_MINUTES
+    return minutes * 60.0 if minutes > 0 else None
+
+
 class CodeVEngine:
-    def __init__(self, progid: str | None = None, start_dir: str | None = None) -> None:
+    def __init__(
+        self,
+        progid: str | None = None,
+        start_dir: str | None = None,
+        idle_seconds: float | None | str = "env",
+    ) -> None:
         self.progid = progid or os.environ.get("CODEV_PROGID") or DEFAULT_PROGID
         self.start_dir = start_dir or os.environ.get("CODEV_START_DIR") or default_start_dir()
         self._cv: Any = None
@@ -93,6 +112,17 @@ class CodeVEngine:
         self._pool = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="codev-com", initializer=self._init_thread
         )
+        # Idle timeout: release the licence seat when unused, and bring the
+        # lens back on the next call. None disables it.
+        self.idle_seconds: float | None = _idle_seconds_from_env() if idle_seconds == "env" else idle_seconds
+        self.on_idle_stop: Callable[[Ops], str | None] | None = None  # returns a snapshot label
+        self.on_restart: Callable[[Ops, str], dict] | None = None  # restores that label
+        self._last_activity = time.monotonic()
+        self._idle_label: str | None = None
+        self._notice: dict | None = None
+        self.last_idle_stop: dict | None = None
+        self._watch_stop = threading.Event()
+        self._watchdog: threading.Thread | None = None
 
     # -- worker-thread plumbing -------------------------------------------
 
@@ -116,9 +146,80 @@ class CodeVEngine:
                 result["ok"] = False
             result.setdefault("ok", True)
             result.update(events)
+            if self._notice:
+                result["session_notice"] = self._notice
+                self._notice = None
+            self._last_activity = time.monotonic()
             return result
 
         return self._pool.submit(call).result()
+
+    # -- idle timeout ------------------------------------------------------
+
+    def _start_watchdog(self) -> None:
+        if self.idle_seconds is None or (self._watchdog and self._watchdog.is_alive()):
+            return
+        self._watchdog = threading.Thread(target=self._watch, name="codev-idle", daemon=True)
+        self._watchdog.start()
+
+    def _watch(self) -> None:
+        interval = max(0.5, min(30.0, self.idle_seconds / 4))
+        while not self._watch_stop.wait(interval):
+            if self._cv is not None and time.monotonic() - self._last_activity >= self.idle_seconds:
+                try:
+                    self._pool.submit(self._idle_stop).result()
+                except Exception:
+                    pass  # try again on the next tick
+
+    def _idle_stop(self) -> None:
+        """Runs on the COM thread, so it cannot overlap a tool call."""
+        idle = time.monotonic() - self._last_activity
+        if self._cv is None or self.idle_seconds is None or idle < self.idle_seconds:
+            return
+        try:
+            if self._cv.IsExecutingCommand:
+                return  # never interrupt an optimization or other long run
+        except Exception:
+            pass
+        self._log.drain()
+        label = None
+        if self.on_idle_stop is not None:
+            try:
+                label = self.on_idle_stop(Ops(self._cv, self._log))
+            except Exception:
+                label = None
+            if not label:
+                self._log.drain()
+                return  # keep the seat rather than lose the lens
+        try:
+            self._cv.StopCodeV()
+        except Exception:
+            pass
+        finally:
+            self._cv = None
+        self._idle_label = label
+        self.last_idle_stop = {
+            "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "idle_minutes": round(idle / 60.0, 1),
+            "snapshot": label,
+        }
+        self._log.drain()
+
+    def idle_status(self) -> dict:
+        out: dict[str, Any] = {
+            "idle_timeout_minutes": None if self.idle_seconds is None else round(self.idle_seconds / 60.0, 2),
+            "last_idle_stop": self.last_idle_stop,
+        }
+        if self._cv is not None and self.idle_seconds is not None:
+            idle = time.monotonic() - self._last_activity
+            out["idle_minutes"] = round(idle / 60.0, 1)
+            out["releases_in_minutes"] = round(max(0.0, self.idle_seconds - idle) / 60.0, 1)
+        if self._idle_label:
+            out["will_restore_on_next_call"] = self._idle_label
+        return out
+
+    def shutdown(self) -> None:
+        self._watch_stop.set()
 
     def _ensure_started(self) -> None:
         """Start CODE V if needed. Call only from the COM thread."""
@@ -154,6 +255,23 @@ class CodeVEngine:
                 "CODE V started but is not usable (see errors; usually a licence problem)."
             )
         self._cv = cv
+        self._start_watchdog()
+        if self._idle_label and self.on_restart is not None:
+            label, self._idle_label = self._idle_label, None
+            try:
+                restored = self.on_restart(Ops(cv, self._log), label)
+                ok = restored.get("ok", True) and "label" in restored
+            except Exception as exc:
+                restored, ok = {"error": _describe(exc)}, False
+            self._notice = {
+                "event": "CODE V was stopped after "
+                f"{self.last_idle_stop['idle_minutes'] if self.last_idle_stop else '?'} minutes idle "
+                "to free the licence seat, and started again for this call.",
+                "lens": f"Restored from snapshot {label!r}." if ok else
+                f"Could not restore snapshot {label!r}; the lens is not the one you had. "
+                "Use restore_snapshot or open_lens.",
+                "restore": restored,
+            }
 
     # -- session -----------------------------------------------------------
 
@@ -175,6 +293,7 @@ class CodeVEngine:
 
     def stop(self) -> dict:
         def fn() -> dict:
+            self._idle_label = None  # an explicit stop means "do not bring it back"
             if self._cv is None:
                 return {"stopped": False, "note": "No session was running."}
             try:

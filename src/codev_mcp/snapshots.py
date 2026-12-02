@@ -106,34 +106,36 @@ def _summary(fp: dict) -> dict:
     return {"title": fp["title"], "efl": fp["efl"], "surfaces": len(fp["surfaces"]), "stop": fp["stop"]}
 
 
+def save_in(engine: CodeVEngine, ops: Ops, label: str | None, note: str | None, overwrite: bool) -> dict:
+    """Same as ``save_snapshot``, inside an existing COM call (used by the idle timeout)."""
+    index = _load_index(engine)
+    name = label
+    if name is None:
+        used = [int(m.group(1)) for k in index if (m := re.fullmatch(r"snap-(\d+)", k))]
+        name = f"snap-{max(used, default=0) + 1:03d}"
+    if not _LABEL.match(name):
+        raise ValueError("Labels are 1-60 characters: letters, digits, '.', '_' or '-', starting with a letter or digit.")
+    if name in index and not overwrite:
+        return {"ok": False, "error_detail": f"Snapshot {name!r} exists; pass overwrite to replace it."}
+
+    path = _dir(engine) / f"{name}.len"
+    fp = fingerprint(ops)
+    r = ops.cmd(f'sav "{path}"')
+    if r["errors"] or not path.is_file():
+        return {"ok": False, "error_detail": "CODE V did not write the snapshot file.", "codev_errors": r["errors"]}
+    index[name] = {
+        "file": path.name,
+        "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "note": note or "",
+        "fingerprint": fp,
+    }
+    _prune_auto(engine, index)
+    _save_index(engine, index)
+    return {"label": name, "saved": _summary(fp), "path": str(path)}
+
+
 def save_snapshot(engine: CodeVEngine, label: str | None, note: str | None, overwrite: bool) -> dict:
-    def fn(ops: Ops) -> dict:
-        index = _load_index(engine)
-        name = label
-        if name is None:
-            used = [int(m.group(1)) for k in index if (m := re.fullmatch(r"snap-(\d+)", k))]
-            name = f"snap-{max(used, default=0) + 1:03d}"
-        if not _LABEL.match(name):
-            raise ValueError("Labels are 1-60 characters: letters, digits, '.', '_' or '-', starting with a letter or digit.")
-        if name in index and not overwrite:
-            return {"ok": False, "error_detail": f"Snapshot {name!r} exists; pass overwrite to replace it."}
-
-        path = _dir(engine) / f"{name}.len"
-        fp = fingerprint(ops)
-        r = ops.cmd(f'sav "{path}"')
-        if r["errors"] or not path.is_file():
-            return {"ok": False, "error_detail": "CODE V did not write the snapshot file.", "codev_errors": r["errors"]}
-        index[name] = {
-            "file": path.name,
-            "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "note": note or "",
-            "fingerprint": fp,
-        }
-        _prune_auto(engine, index)
-        _save_index(engine, index)
-        return {"label": name, "saved": _summary(fp), "path": str(path)}
-
-    return engine.with_ops(fn)
+    return engine.with_ops(lambda ops: save_in(engine, ops, label, note, overwrite))
 
 
 def _prune_auto(engine: CodeVEngine, index: dict[str, dict]) -> None:
@@ -143,29 +145,31 @@ def _prune_auto(engine: CodeVEngine, index: dict[str, dict]) -> None:
         del index[k]
 
 
-def restore_snapshot(engine: CodeVEngine, label: str) -> dict:
-    def fn(ops: Ops) -> dict:
-        index = _load_index(engine)
-        entry = index.get(label)
-        if entry is None:
-            return {"ok": False, "error_detail": f"No snapshot named {label!r}.", "available": sorted(index)}
-        path = _dir(engine) / entry["file"]
-        if not path.is_file():
-            return {"ok": False, "error_detail": f"Snapshot file is missing: {path}"}
-        r = ops.cmd(f'res "{path}"')
-        if r["errors"]:
-            return {"ok": False, "error_detail": "CODE V could not restore the file; the current lens is unchanged.",
-                    "codev_errors": r["errors"]}
-        got = fingerprint(ops)
-        diffs = _differences(entry["fingerprint"], got)
-        out: dict[str, Any] = {"label": label, "restored": _summary(got), "saved_at": entry["saved_at"]}
-        if diffs:
-            out["ok"] = False
-            out["error_detail"] = "The restored lens does not match the snapshot's fingerprint."
-            out["differences"] = diffs[:20]
-        return out
+def restore_in(engine: CodeVEngine, ops: Ops, label: str) -> dict:
+    """Same as ``restore_snapshot``, inside an existing COM call (used by the idle timeout)."""
+    index = _load_index(engine)
+    entry = index.get(label)
+    if entry is None:
+        return {"ok": False, "error_detail": f"No snapshot named {label!r}.", "available": sorted(index)}
+    path = _dir(engine) / entry["file"]
+    if not path.is_file():
+        return {"ok": False, "error_detail": f"Snapshot file is missing: {path}"}
+    r = ops.cmd(f'res "{path}"')
+    if r["errors"]:
+        return {"ok": False, "error_detail": "CODE V could not restore the file; the current lens is unchanged.",
+                "codev_errors": r["errors"]}
+    got = fingerprint(ops)
+    diffs = _differences(entry["fingerprint"], got)
+    out: dict[str, Any] = {"label": label, "restored": _summary(got), "saved_at": entry["saved_at"]}
+    if diffs:
+        out["ok"] = False
+        out["error_detail"] = "The restored lens does not match the snapshot's fingerprint."
+        out["differences"] = diffs[:20]
+    return out
 
-    return engine.with_ops(fn)
+
+def restore_snapshot(engine: CodeVEngine, label: str) -> dict:
+    return engine.with_ops(lambda ops: restore_in(engine, ops, label))
 
 
 def list_snapshots(engine: CodeVEngine) -> dict:
@@ -192,4 +196,4 @@ def auto_label() -> str:
     return f"{AUTO_PREFIX}{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}"
 
 
-__all__ = ["save_snapshot", "restore_snapshot", "list_snapshots", "delete_snapshot", "auto_label", "CodeVError"]
+__all__ = ["save_snapshot", "save_in", "restore_snapshot", "restore_in", "list_snapshots", "delete_snapshot", "auto_label", "CodeVError"]

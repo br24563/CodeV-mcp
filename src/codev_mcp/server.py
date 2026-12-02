@@ -45,6 +45,10 @@ For image quality prefer `get_rms_spot`, `get_wavefront_error`, `get_mtf` and
 `get_field_aberrations` (distortion and field curves),
 which return numbers, over parsing listing text from SPO, WAV or MTF.
 
+CODE V is stopped after a period without tool calls to free the licence seat
+(see `session_status`); the next call restarts it and restores the lens. If a
+result carries `session_notice`, read it.
+
 Use `run_command` for anything that finishes in seconds. Use
 `start_long_command` then `poll_long_command` for optimization (AUT),
 tolerancing (TOR) and other long runs.
@@ -54,17 +58,35 @@ mcp = MCPServer("codev", instructions=INSTRUCTIONS)
 engine = CodeVEngine()
 
 
+def _snapshot_before_idle_stop(ops: Any) -> str | None:
+    """Idle timeout hook: snapshot the lens so it can come back; None keeps the seat."""
+    label = snapshots.AUTO_PREFIX + "idle-" + snapshots.auto_label()[len(snapshots.AUTO_PREFIX):]
+    r = snapshots.save_in(engine, ops, label, "taken before releasing the licence after idle time", True)
+    return r.get("label") if r.get("ok", True) else None
+
+
+engine.on_idle_stop = _snapshot_before_idle_stop
+engine.on_restart = lambda ops, label: snapshots.restore_in(engine, ops, label)
+
+
 # -- session --------------------------------------------------------------
 
 
 @mcp.tool()
 def session_status() -> dict[str, Any]:
-    """Report whether a CODE V session is running. Never starts one."""
+    """Report whether a CODE V session is running, and the idle timeout. Never starts one.
+
+    After `idle_timeout_minutes` without a tool call, CODE V is stopped to free
+    the licence seat (never during a long command). The lens is snapshotted
+    first and restored automatically by the next tool call, whose result then
+    carries a `session_notice`.
+    """
     return {
         "ok": True,
         "running": engine.running,
         "progid": engine.progid,
         "starting_directory": engine.start_dir,
+        **engine.idle_status(),
     }
 
 
@@ -507,6 +529,7 @@ def main() -> None:
     finally:
         # Release the licence when the client disconnects. Done here rather
         # than in atexit, which runs after the COM worker thread is gone.
+        engine.shutdown()
         if engine.running:
             engine.stop()
 

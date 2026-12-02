@@ -37,6 +37,7 @@ works.
 .venv\Scripts\python.exe scripts\smoke_test.py
 .venv\Scripts\python.exe scripts\edit_test.py
 .venv\Scripts\python.exe scripts\field_test.py
+.venv\Scripts\python.exe scripts\idle_test.py
 .venv\Scripts\python.exe scripts\snapshot_test.py
 .venv\Scripts\python.exe scripts\plot_test.py
 .venv\Scripts\python.exe scripts\mcp_client_test.py
@@ -47,6 +48,8 @@ works.
 - `smoke_test` drives CODE V directly.
 - `edit_test` exercises every edit tool on a sample lens, including a short
   optimization that must move the variables and nothing else.
+- `idle_test` runs the idle timeout with a 4-second limit: release, restore
+  with edits and variables intact, and no release during a long command.
 - `field_test` checks distortion and field curves against CODE V's own FIE
   listing, including the sign convention.
 - `snapshot_test` saves, wrecks and restores a lens, and checks that a
@@ -114,8 +117,15 @@ approve it the first time it starts there:
 This repository ignores `.mcp.json`, because it holds a machine-specific path.
 
 Any tool that needs CODE V starts its own background session and takes a
-licence seat until `stop_session` or the client disconnects. If you have one
-seat and the CODE V GUI open, those calls will fail with a licence error.
+licence seat. If you have one seat and the CODE V GUI open, those calls will
+fail with a licence error.
+
+The seat is released by `stop_session`, when the client disconnects, or after
+20 minutes without a tool call (`CODEV_IDLE_MINUTES`; 0 turns this off). On an
+idle release the lens is snapshotted first (`auto-idle-…`), and the next tool
+call restarts CODE V, restores it and adds a `session_notice` to its result.
+A running long command is never interrupted, and if the snapshot fails the
+seat is kept rather than lose the lens.
 
 To be asked before the tools that run arbitrary commands, write files or
 replace the current lens, add ask rules to the project's
@@ -179,6 +189,7 @@ CODE V is started on the first tool call that needs it, not when the server star
 | `CODEV_PROGID` | `CodeV.Application` | COM ProgID; set to pick a specific install |
 | `CODEV_START_DIR` | `<data folder>\work` | CODE V starting directory; snapshots and plots are kept under it. Snapshots from the earlier `%TEMP%\codev-mcp` default are copied here on first use |
 | `CODEV_DIR` | from the COM registration | CODE V install folder used by the reference build |
+| `CODEV_IDLE_MINUTES` | `20` | Release the licence seat after this long without a tool call; `0` turns it off |
 | `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | The data folder: reference database and the default working folder. A database built under the earlier `%LOCALAPPDATA%\codev-mcp` default is still read if none exists here |
 
 Avoid pointing either folder into `%LOCALAPPDATA%` or `%APPDATA%`. When the
