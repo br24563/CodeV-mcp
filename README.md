@@ -92,6 +92,24 @@ claude mcp add codev -- C:\full\path\to\.venv\Scripts\python.exe -m codev_mcp
 
 By default this registers the server for the current project only.
 
+Without the `claude` command (the desktop app does not put one on PATH),
+create `.mcp.json` in the project root instead; Claude Code asks you to
+approve it the first time it starts there:
+
+```json
+{
+  "mcpServers": {
+    "codev": {
+      "type": "stdio",
+      "command": "C:\\full\\path\\to\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "codev_mcp"]
+    }
+  }
+}
+```
+
+This repository ignores `.mcp.json`, because it holds a machine-specific path.
+
 Any tool that needs CODE V starts its own background session and takes a
 licence seat until `stop_session` or the client disconnects. If you have one
 seat and the CODE V GUI open, those calls will fail with a licence error.

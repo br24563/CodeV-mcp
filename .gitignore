@@ -8,3 +8,6 @@ build/
 # CODE V session files
 *.rec
 *.lis
+
+# Machine-specific MCP registration (absolute paths)
+.mcp.json

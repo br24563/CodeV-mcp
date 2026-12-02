@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "ask": [
+      "mcp__codev__run_command",
+      "mcp__codev__save_lens",
+      "mcp__codev__start_long_command",
+      "mcp__codev__restore_snapshot",
+      "mcp__codev__delete_snapshot"
+    ]
+  }
+}
