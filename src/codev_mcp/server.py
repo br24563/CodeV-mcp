@@ -14,7 +14,7 @@ try:  # mcp 2.x
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
-from codev_mcp import analyses
+from codev_mcp import analyses, reference
 from codev_mcp.engine import CodeVEngine
 
 INSTRUCTIONS = """\
@@ -219,6 +219,64 @@ def get_mtf(
     for geometrical MTF. `nrd` 0 uses CODE V's default of 60.
     """
     return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd)
+
+
+# -- reference (no engine, no licence) ---------------------------------------
+
+
+@mcp.tool()
+def reference_status() -> dict[str, Any]:
+    """Whether the local manual and glass reference data is built, and what it holds."""
+    return reference.status()
+
+
+@mcp.tool()
+def search_manual(query: str, section: str | None = None, limit: int = 8) -> dict[str, Any]:
+    """Full-text search of the CODE V help (commands, options, macro functions).
+
+    Returns page ids, titles and snippets; read a page with `read_manual_page`.
+    `section` narrows to one help section, e.g. `optimization`, `tolerancing`,
+    `macroplus`, `lens_system`, `api` (see `reference_status`). Works without
+    a CODE V session.
+    """
+    return reference.search_manual(query, section, limit)
+
+
+@mcp.tool()
+def read_manual_page(page_id: int, offset: int = 0, max_chars: int = 6000) -> dict[str, Any]:
+    """Text of one help page. Long pages come in chunks; pass `next_offset` to continue."""
+    return reference.read_manual_page(page_id, offset, max_chars)
+
+
+@mcp.tool()
+def lookup_glass(name: str, catalog: str | None = None) -> dict[str, Any]:
+    """Catalog data for a glass: nd, Vd, transmission range, CTE, properties, availability.
+
+    Accepts a bare name (`NBK7`) or CODE V's `NAME_CATALOG` form (`NBK7_SCHOTT`).
+    Suggests similar names when there is no exact match. Works without a session.
+    """
+    return reference.lookup_glass(name, catalog)
+
+
+@mcp.tool()
+def search_glass(
+    nd: float,
+    vd: float,
+    nd_tolerance: float = 0.01,
+    vd_tolerance: float = 2.0,
+    catalogs: list[str] | None = None,
+    limit: int = 15,
+    include_discontinued: bool = False,
+) -> dict[str, Any]:
+    """Glasses near a point on the glass map (nd, Vd), nearest first.
+
+    Use to find substitutes or candidates for a glass swap. `catalogs` limits
+    the search, e.g. `["SCHOTT", "OHARA"]`. Discontinued glasses are left out
+    unless `include_discontinued` is true; check `availability` before choosing.
+    """
+    return reference.search_glass(
+        nd, vd, nd_tolerance, vd_tolerance, catalogs, limit, include_discontinued
+    )
 
 
 # -- long-running commands ----------------------------------------------------

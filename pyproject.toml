@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 codev-mcp = "codev_mcp.server:main"
+codev-mcp-build-data = "codev_mcp.build_data:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codev_mcp"]

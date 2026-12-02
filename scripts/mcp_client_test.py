@@ -32,15 +32,22 @@ async def main() -> int:
             tools = await session.list_tools()
             print("tools:", ", ".join(t.name for t in tools.tools))
 
-            async def call(name: str, **args):
-                out = payload(await session.call_tool(name, args))
-                print(f"--- {name} {args or ''}")
+            async def call(tool: str, **args):
+                out = payload(await session.call_tool(tool, args))
+                print(f"--- {tool} {args or ''}")
                 print(json.dumps(out, indent=1, default=str)[:2500])
                 return out
 
             ok = True
             st = await call("session_status")
             ok &= st["running"] is False  # engine must not start with the server
+
+            # Reference tools work without CODE V and must not start it.
+            ok &= (await call("reference_status"))["built"]
+            ok &= len((await call("search_manual", query="glass expert", limit=3))["results"]) > 0
+            ok &= (await call("lookup_glass", name="NBK7_SCHOTT"))["matches"][0]["name"] == "NBK7"
+            ok &= (await call("search_glass", nd=1.62, vd=36.4, limit=3))["ok"]
+            ok &= (await call("session_status"))["running"] is False
             ok &= (await call("open_lens", path="cv_lens:cooke1"))["ok"]
             ok &= (await call("get_system_summary"))["ok"]
             table = await call("get_surface_table")
