@@ -9,12 +9,9 @@ from __future__ import annotations
 import os
 from typing import Any, Literal
 
-try:  # mcp 2.x
-    from mcp.server.mcpserver import Image, MCPServer
-except ImportError:  # mcp 1.x
-    from mcp.server.fastmcp import FastMCP as MCPServer
-    from mcp.server.fastmcp import Image
+from mcp.server.mcpserver import Image, MCPServer
 
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import analyses, edits, plots, reference, snapshots
@@ -54,6 +51,18 @@ Use `run_command` for anything that finishes in seconds. Use
 tolerancing (TOR) and other long runs.
 """
 
+def _read_only() -> ToolAnnotations:
+    """Reads only: no change to the lens, files or session state."""
+    return ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
+
+def _changes(destructive: bool, idempotent: bool) -> ToolAnnotations:
+    """Changes something. Destructive means it can overwrite or discard the
+    lens, a file or a running session; otherwise it only adds or starts."""
+    return ToolAnnotations(read_only_hint=False, destructive_hint=destructive,
+                           idempotent_hint=idempotent, open_world_hint=False)
+
+
 mcp = MCPServer("codev", instructions=INSTRUCTIONS)
 engine = CodeVEngine()
 
@@ -72,7 +81,7 @@ engine.on_restart = lambda ops, label: snapshots.restore_in(engine, ops, label)
 # -- session --------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def session_status() -> dict[str, Any]:
     """Report whether a CODE V session is running, and the idle timeout. Never starts one.
 
@@ -90,7 +99,7 @@ def session_status() -> dict[str, Any]:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
 def start_session() -> dict[str, Any]:
     """Start CODE V (takes a licence seat) and report its version.
 
@@ -100,7 +109,7 @@ def start_session() -> dict[str, Any]:
     return engine.start()
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def stop_session() -> dict[str, Any]:
     """Stop CODE V and release the licence. Unsaved lens changes are lost."""
     return engine.stop()
@@ -109,7 +118,7 @@ def stop_session() -> dict[str, Any]:
 # -- commands and values ----------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
 def run_command(command: str, timeout_s: float = 120.0) -> dict[str, Any]:
     """Run CODE V command-line text and return its listing output.
 
@@ -119,7 +128,7 @@ def run_command(command: str, timeout_s: float = 120.0) -> dict[str, Any]:
     return engine.command(command, timeout_s)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def evaluate(expression: str) -> dict[str, Any]:
     """Evaluate a CODE V expression, e.g. `(EFL)`, `(THI S3)`, `(RDY S1)*2`.
 
@@ -131,7 +140,7 @@ def evaluate(expression: str) -> dict[str, Any]:
 # -- lens -----------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def open_lens(path: str) -> dict[str, Any]:
     """Restore a lens file and read back its title and first-order data.
 
@@ -145,13 +154,16 @@ def open_lens(path: str) -> dict[str, Any]:
     return result
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def save_lens(path: str) -> dict[str, Any]:
-    """Save the current lens to `path` (a .len file)."""
+    """Save the current lens to `path` (a .len file), overwriting any file already there.
+
+    Use an absolute path. For a restorable copy inside this session, prefer `save_snapshot`.
+    """
     return engine.command(f'sav "{path}"')
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def get_system_summary() -> dict[str, Any]:
     """Title, focal length, f-number, counts, wavelengths and field angles."""
     counts = engine.counts()
@@ -173,7 +185,7 @@ def get_system_summary() -> dict[str, Any]:
     return result
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def get_surface_table() -> dict[str, Any]:
     """Radius, thickness, glass and semi-diameter for every surface.
 
@@ -218,7 +230,7 @@ class VariableChange(BaseModel):
     vary: bool = Field(description="True to make it an optimization variable, false to freeze it.")
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def set_surface(
     surface: int,
     radius: float | None = None,
@@ -239,7 +251,7 @@ def set_surface(
     return edits.set_surface(engine, surface, radius, thickness, glass, clear_aperture, release_solves)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def set_variables(changes: list[VariableChange], release_solves: bool = False) -> dict[str, Any]:
     """Make radii, thicknesses or glasses variable for optimization, or freeze them.
 
@@ -251,13 +263,13 @@ def set_variables(changes: list[VariableChange], release_solves: bool = False) -
     return edits.set_variables(engine, [c.model_dump() for c in changes], release_solves)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def list_variables() -> dict[str, Any]:
     """Current optimization variables, couplings and solves. Everything else is frozen."""
     return edits.list_variables(engine)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
 def insert_surface(
     at: int,
     radius: float | None = None,
@@ -271,22 +283,25 @@ def insert_surface(
     return edits.insert_surface(engine, at, radius, thickness, glass)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
 def delete_surface(surface: int) -> dict[str, Any]:
     """Delete a surface (not the object or image); later surfaces renumber down by one."""
     return edits.delete_surface(engine, surface)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def set_stop(surface: int) -> dict[str, Any]:
-    """Move the aperture stop to `surface`."""
+    """Move the aperture stop to `surface` (not the object or image), confirmed by read-back.
+
+    Returns the old and new stop surface and the first-order data afterwards.
+    """
     return edits.set_stop(engine, surface)
 
 
 # -- snapshots ----------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
 def save_snapshot(label: str | None = None, note: str | None = None, overwrite: bool = False) -> dict[str, Any]:
     """Save the current lens under a label so it can be restored later.
 
@@ -296,7 +311,7 @@ def save_snapshot(label: str | None = None, note: str | None = None, overwrite: 
     return snapshots.save_snapshot(engine, label, note, overwrite)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def restore_snapshot(label: str) -> dict[str, Any]:
     """Replace the current lens with a snapshot, and verify it matches what was saved.
 
@@ -305,7 +320,7 @@ def restore_snapshot(label: str) -> dict[str, Any]:
     return snapshots.restore_snapshot(engine, label)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def list_snapshots() -> dict[str, Any]:
     """Saved snapshots, oldest first, with title, EFL and surface count. Never starts CODE V.
 
@@ -315,16 +330,16 @@ def list_snapshots() -> dict[str, Any]:
     return snapshots.list_snapshots(engine)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def delete_snapshot(label: str) -> dict[str, Any]:
-    """Delete a snapshot and its file."""
+    """Delete a saved snapshot and its .len file. This cannot be undone."""
     return snapshots.delete_snapshot(engine, label)
 
 
 # -- analyses -----------------------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def get_rms_spot(zoom: int = 1, fields: list[int] | None = None) -> dict[str, Any]:
     """RMS spot diameter per field, in lens units (polychromatic, nominal focus).
 
@@ -333,7 +348,7 @@ def get_rms_spot(zoom: int = 1, fields: list[int] | None = None) -> dict[str, An
     return analyses.rms_spot(engine, zoom, fields)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def get_wavefront_error(
     zoom: int = 1,
     wavelength: int = 0,
@@ -356,7 +371,7 @@ def get_wavefront_error(
     return analyses.wavefront_error(engine, zoom, wavelength, nrd, best_focus, fields)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def get_field_aberrations(zoom: int = 1) -> dict[str, Any]:
     """Distortion and astigmatic field curves across the field, from CODE V's FIE.
 
@@ -369,7 +384,7 @@ def get_field_aberrations(zoom: int = 1) -> dict[str, Any]:
     return analyses.field_aberrations(engine, zoom)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def get_mtf(
     frequencies: list[float],
     zoom: int = 1,
@@ -390,7 +405,7 @@ def get_mtf(
 # -- plots --------------------------------------------------------------------
 
 
-@mcp.tool(structured_output=False)  # images are content items, not JSON
+@mcp.tool(structured_output=False, annotations=_changes(destructive=False, idempotent=False))  # images are content items, not JSON
 def plot(
     kind: Literal["layout", "ray_fan", "field_curves", "spot", "mtf", "psf"],
     settings: str | None = None,
@@ -424,13 +439,13 @@ def plot(
 # -- reference (no engine, no licence) ---------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def reference_status() -> dict[str, Any]:
     """Whether the local manual and glass reference data is built, and what it holds."""
     return reference.status()
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def search_manual(query: str, section: str | None = None, limit: int = 8) -> dict[str, Any]:
     """Full-text search of the CODE V help (commands, options, macro functions).
 
@@ -442,13 +457,13 @@ def search_manual(query: str, section: str | None = None, limit: int = 8) -> dic
     return reference.search_manual(query, section, limit)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def read_manual_page(page_id: int, offset: int = 0, max_chars: int = 6000) -> dict[str, Any]:
     """Text of one help page. Long pages come in chunks; pass `next_offset` to continue."""
     return reference.read_manual_page(page_id, offset, max_chars)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def lookup_glass(name: str, catalog: str | None = None) -> dict[str, Any]:
     """Catalog data for a glass: nd, Vd, transmission range, CTE, properties, availability.
 
@@ -458,7 +473,7 @@ def lookup_glass(name: str, catalog: str | None = None) -> dict[str, Any]:
     return reference.lookup_glass(name, catalog)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def search_glass(
     nd: float,
     vd: float,
@@ -482,7 +497,7 @@ def search_glass(
 # -- long-running commands ----------------------------------------------------
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
 def start_long_command(command: str, snapshot: bool = True) -> dict[str, Any]:
     """Start a long-running command (e.g. `AUT; ...; GO`) without waiting.
 
@@ -502,7 +517,7 @@ def start_long_command(command: str, snapshot: bool = True) -> dict[str, Any]:
     return result
 
 
-@mcp.tool()
+@mcp.tool(annotations=_read_only())
 def poll_long_command(wait_s: float = 5.0) -> dict[str, Any]:
     """Wait up to `wait_s` seconds for the long command, then report.
 
@@ -511,9 +526,13 @@ def poll_long_command(wait_s: float = 5.0) -> dict[str, Any]:
     return engine.async_poll(int(max(0.0, min(wait_s, 30.0)) * 1000))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
 def stop_long_command() -> dict[str, Any]:
-    """Ask CODE V to halt the running long command."""
+    """Ask CODE V to halt the running long command, then poll until it reports stopped.
+
+    The lens is left as the command had it when it stopped; restore the
+    automatic snapshot taken at the start to undo it.
+    """
     return engine.async_stop()
 
 

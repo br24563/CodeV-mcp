@@ -34,6 +34,16 @@ comes from your own licensed install and stays on your machine. Until it is
 built, the reference tools return an "unavailable" result and everything else
 works.
 
+## Unit tests
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[test]"
+.venv\Scripts\python.exe -m pytest tests
+```
+
+These use a fake CODE V (`tests/fake_codev.py`) and need no licence; CI runs
+them on every push. The live checks below drive a real CODE V.
+
 ## Check the install
 
 ```powershell
@@ -233,6 +243,11 @@ reports the version that actually answered.
   `index_source` says which.
 - CTE is reported in ppm/K for the catalog's stated temperature range.
 - Catalog properties stored as 0 mean "not given" and are left out.
+
+## Contributing and roadmap
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) (commits are signed off under the DCO,
+and vendor material stays out) and [ROADMAP.md](ROADMAP.md).
 
 ## Licence
 

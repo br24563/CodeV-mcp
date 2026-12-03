@@ -1,0 +1,121 @@
+"""Engine behaviour against the fake: envelopes, stale values, start failures, idle timeout."""
+
+import time
+
+
+def test_command_error_makes_envelope_fail(make_engine):
+    eng, _ = make_engine()
+    r = eng.command("NOTACOMMAND")
+    assert r["ok"] is False
+    assert r["errors"] == ["Error: Invalid command"]
+
+
+def test_warning_is_reported_but_call_succeeds(make_engine):
+    eng, _ = make_engine()
+    r = eng.command("WARN")
+    assert r["ok"] is True
+    assert r["warnings"] == ["Warning: something to note"]
+
+
+def test_bad_expression_withholds_the_stale_value(make_engine):
+    eng, _ = make_engine()
+    assert eng.evaluate("(THI S2)")["value"] == 48.0
+    bad = eng.evaluate("(NOTANITEM)")
+    assert bad["ok"] is False
+    assert "value" not in bad  # the fake returned 48.0 again; it must not leak out
+
+
+def test_evaluate_many_marks_only_the_failed_names(make_engine):
+    eng, _ = make_engine()
+    r = eng.evaluate_many({"efl": "(EFL)", "bad": "(NOPE)", "thi": "(THI S1)"})
+    assert r["ok"] is False
+    assert r["failed"] == ["bad"]
+    assert r["values"]["efl"] == 50.0 and r["values"]["thi"] == 2.0
+
+
+def test_failed_start_reports_and_stops_the_half_started_session(make_engine):
+    eng, factory = make_engine(start_error=RuntimeError("folder not visible"))
+    r = eng.start()
+    assert r["ok"] is False and "folder not visible" in r["exception"]
+    assert not eng.running
+    assert factory.last.stopped
+
+
+def test_licence_failure_is_detected_at_start(make_engine):
+    eng, factory = make_engine(licence_error=True)
+    r = eng.start()
+    assert r["ok"] is False
+    assert "not usable" in r["exception"]
+    assert any("License error" in e for e in r["errors"])
+    assert not eng.running and factory.last.stopped
+
+
+def test_eva_expecting_drops_only_the_known_warning(make_engine):
+    eng, _ = make_engine()
+
+    def fn(ops):
+        value, undefined = ops.eva_expecting("(CIR S2)", "Aperture has not been defined")
+        return {"value": value, "undefined": undefined}
+
+    r = eng.with_ops(fn)
+    assert r["ok"] and r["undefined"] is True and r["warnings"] == []
+
+
+def _wait(predicate, timeout=10.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return predicate()
+
+
+def test_idle_timeout_releases_and_restores_with_a_notice(make_engine):
+    eng, factory = make_engine(idle_seconds=0.6)
+    restored = []
+    eng.on_idle_stop = lambda ops: "auto-idle-test"
+    eng.on_restart = lambda ops, label: restored.append(label) or {"label": label}
+
+    eng.command("THI S2 5")
+    assert _wait(lambda: not eng.running)
+    assert factory.instances[0].stopped
+    assert eng.idle_status()["will_restore_on_next_call"] == "auto-idle-test"
+
+    r = eng.evaluate("(EFL)")
+    assert restored == ["auto-idle-test"]
+    assert "Restored" in r["session_notice"]["lens"]
+    assert "session_notice" not in eng.evaluate("(EFL)")  # shown once
+
+
+def test_idle_timeout_keeps_the_seat_if_the_snapshot_fails(make_engine):
+    eng, _ = make_engine(idle_seconds=0.4)
+    eng.on_idle_stop = lambda ops: None
+    eng.command("THI S2 5")
+    time.sleep(1.5)
+    assert eng.running
+
+
+def test_idle_timeout_never_interrupts_a_long_command(make_engine):
+    eng, _ = make_engine(idle_seconds=0.4, async_seconds=2.0)
+    eng.on_idle_stop = lambda ops: "auto-idle-test"
+    eng.async_start("aut; go")
+    time.sleep(1.2)
+    assert eng.running
+
+
+def test_explicit_stop_is_not_undone(make_engine):
+    eng, _ = make_engine(idle_seconds=0.4)
+    eng.on_idle_stop = lambda ops: "auto-idle-test"
+    eng.on_restart = lambda ops, label: {"label": label}
+    eng.command("THI S2 5")
+    assert _wait(lambda: not eng.running)
+    eng.stop()
+    assert "session_notice" not in eng.start()
+
+
+def test_async_poll_returns_output_when_done(make_engine):
+    eng, _ = make_engine(async_seconds=0.3)
+    assert eng.async_start("aut; go")["ok"]
+    assert eng.async_poll(50)["executing"] is True
+    assert _wait(lambda: not eng.async_poll(100).get("executing"))
+    assert eng.async_poll(10)["output"] == "finished: aut; go"

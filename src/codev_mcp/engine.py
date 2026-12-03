@@ -105,7 +105,11 @@ class CodeVEngine:
         progid: str | None = None,
         start_dir: str | None = None,
         idle_seconds: float | None | str = "env",
+        com_factory: Callable[[type], Any] | None = None,
     ) -> None:
+        # com_factory replaces win32com in tests: it is called with the event
+        # handler class and returns an object that behaves like CodeV.Application.
+        self._com_factory = com_factory
         self.progid = progid or os.environ.get("CODEV_PROGID") or DEFAULT_PROGID
         self.start_dir = start_dir or os.environ.get("CODEV_START_DIR") or default_start_dir()
         self._cv: Any = None
@@ -227,19 +231,23 @@ class CodeVEngine:
         """Start CODE V if needed. Call only from the COM thread."""
         if self._cv is not None:
             return
-        import win32com.client as wc
-
         os.makedirs(self.start_dir, exist_ok=True)
-        before = procs.pids("cvgui.exe")
+        before = procs.pids("cvgui.exe") if self._com_factory is None else set()
         cv = None
         try:
-            try:
-                cv = wc.DispatchWithEvents(self.progid, _make_handler(self._log))
+            if self._com_factory is not None:
+                cv = self._com_factory(_make_handler(self._log))
                 self._events_attached = True
-            except Exception:
-                # Events need a generated type-library wrapper; fall back without them.
-                cv = wc.Dispatch(self.progid)
-                self._events_attached = False
+            else:
+                import win32com.client as wc
+
+                try:
+                    cv = wc.DispatchWithEvents(self.progid, _make_handler(self._log))
+                    self._events_attached = True
+                except Exception:
+                    # Events need a generated type-library wrapper; fall back without them.
+                    cv = wc.Dispatch(self.progid)
+                    self._events_attached = False
             # CODE V checks the folder here, before StartCodeV.
             cv.StartingDirectory = self.start_dir
             # Default is 256 KB; a full LIS of a large lens can exceed it.
@@ -293,6 +301,8 @@ class CodeVEngine:
                 except Exception:
                     pass
             del cv
+        if self._com_factory is not None:
+            return
         gc.collect()
         time.sleep(1.0)
         for pid in procs.pids("cvgui.exe") - before:

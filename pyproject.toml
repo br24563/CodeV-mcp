@@ -1,20 +1,41 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "codev-mcp"
 version = "0.1.0"
-description = "Experimental MCP server for driving CODE V from a coding agent over its COM API"
+description = "Experimental MCP server that lets a coding agent drive CODE V optical design software over its COM API"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "The CodeV-mcp Authors" }]
+keywords = ["mcp", "model-context-protocol", "code-v", "optical-design", "lens-design", "claude"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Physics",
+]
 dependencies = [
-    "mcp>=1.2",
+    # 2.x: MCPServer and snake_case ToolAnnotations fields; tested with 2.3.
+    "mcp>=2.3,<3",
     "pywin32>=306; sys_platform == 'win32'",
     "pillow>=10",
 ]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/br24563/CodeV-mcp"
+Issues = "https://github.com/br24563/CodeV-mcp/issues"
+Roadmap = "https://github.com/br24563/CodeV-mcp/blob/main/ROADMAP.md"
 
 [project.scripts]
 codev-mcp = "codev_mcp.server:main"
@@ -22,3 +43,9 @@ codev-mcp-build-data = "codev_mcp.build_data:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codev_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/codev_mcp", "tests", "scripts", "README.md", "ROADMAP.md", "LICENSE", "NOTICE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
