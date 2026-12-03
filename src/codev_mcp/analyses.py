@@ -76,9 +76,13 @@ def wavefront_error(
     best_focus: bool,
     fields: list[int] | None,
 ) -> dict:
-    def fn(cv: Any) -> dict:
+    def fn(ops: Ops) -> dict:
+        cv = ops.cv
         _check(cv, zoom, wavelength)
         mode = FOCUS_BES if best_focus else FOCUS_NOM
+        # CODE V's PSF functions do not support true afocal mode (AFC Y), and
+        # their error arrives too late to be kept out of the envelope reliably.
+        afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
         rows = []
         for f in _fields(cv, fields):
             res = cv.RMS_1FLD(zoom, f, wavelength, nrd, mode)
@@ -93,8 +97,14 @@ def wavefront_error(
                 # which collapses to ~0 well before the image does (6e-13 at
                 # 0.84 waves, where the PSF peak is really 0.028).
                 row["strehl_marechal"] = float(out[4]) if rms <= MARECHAL_LIMIT else None
-                if not best_focus:
-                    row["strehl_psf"] = _psf_strehl(cv, zoom, f, wavelength)
+                if not best_focus and afocal:
+                    row["strehl_psf"] = None
+                    row["strehl_psf_note"] = "PSF not supported by CODE V for afocal systems"
+                elif not best_focus:
+                    value, errors, _ = ops.soft(lambda: _psf_strehl(cv, zoom, f, wavelength))
+                    row["strehl_psf"] = value
+                    if value is None:
+                        row["strehl_psf_note"] = "PSF not available" + (f": {errors[0]}" if errors else "")
             rows.append(row)
         return _finish(
             rows,
@@ -108,10 +118,13 @@ def wavefront_error(
             "focus only.",
         )
 
-    return engine.with_cv(fn)
+    return engine.with_ops(fn)
 
 
 MARECHAL_LIMIT = 0.15  # waves RMS; Strehl about 0.4
+
+
+ANGLE_UNITS = {"RAD": "radian", "MR": "milliradian", "DEG": "degree", "MIN": "arcminute", "SEC": "arcsecond"}
 
 
 def _psf_strehl(cv: Any, zoom: int, field: int, wavelength: int) -> float | None:
@@ -142,6 +155,8 @@ def mtf(
         _check(cv, zoom)
         if not frequencies:
             raise ValueError("Give at least one spatial frequency.")
+        afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
+        unit = ANGLE_UNITS.get(str(cv.EvaluateExpression("(ADM)")).strip().upper(), "angular unit")
         kind = MTF_DIF if diffraction else MTF_GEO
         rows = []
         for f in _fields(cv, fields):
@@ -151,7 +166,8 @@ def mtf(
                     res = cv.MTF_1FLD(zoom, f, float(freq), azimuth, nrd, kind, MTF_SIW, 0)
                     key = f"azimuth_{int(azimuth)}"
                     if float(res("Result")) < 0:
-                        row["error"] = f"calculation failed at azimuth {int(azimuth)}"
+                        row["error"] = f"calculation failed at azimuth {int(azimuth)}" + (
+                            f" (afocal: {freq} cycles per {unit} may be beyond the cutoff)" if afocal else "")
                         break
                     out = res("Output")
                     row[key] = {"modulation": float(out[0]), "diffraction_limit": float(out[3])}
@@ -160,7 +176,7 @@ def mtf(
             rows,
             zoom=zoom,
             type="diffraction" if diffraction else "geometrical",
-            frequency_units="cycles/mm at the image (cycles per angular unit if afocal)",
+            frequency_units=f"cycles per {unit} (afocal system)" if afocal else "cycles/mm at the image",
             note="Polychromatic, sine-wave object, nominal focus. Azimuth is the "
             "orientation of the spatial frequency at the image, in degrees. For fields "
             "along Y, azimuth 0 is radial (R) and 90 is tangential (T), matching CODE V's "
@@ -209,10 +225,17 @@ def field_aberrations(engine: CodeVEngine, zoom: int) -> dict:
         _check(ops.cv, zoom)
         r = ops.cmd("FIE; PLO NO; GO")
         text = r["output"]
-        if "ROTATIONALLY SYMMETRIC FIELD ABERRATIONS" not in text:
-            return {"ok": False, "error_detail": "FIE did not produce the rotationally symmetric table; "
-                    "for a non-symmetric lens it produces a field map, which this tool does not read.",
-                    "listing_start": text[:1500]}
+        if "Field values will not be calculated" in text:
+            return {"ok": False, "not_applicable": True,
+                    "error_detail": "The lens defines only an on-axis field, so there are no field curves or "
+                    "distortion to report. Add off-axis fields to evaluate them."}
+        if "non-rotationally symmetric" in text or "ROTATIONALLY SYMMETRIC FIELD ABERRATIONS" not in text:
+            # CODE V's own advice for such systems: FIE is "probably inadequate";
+            # its distortion figures are measured from an axis the light does not follow.
+            return {"ok": False, "not_applicable": True,
+                    "error_detail": "The lens is not rotationally symmetric (decentered or tilted), so field curves "
+                    "and distortion measured from the axis are not meaningful. Use CODE V's Field Map option "
+                    "instead, e.g. run_command('FMA; GO'), or plot the spot diagram."}
         tables = _parse_fie(text)
         table = tables.get(zoom)
         if not table or not table["rows"]:

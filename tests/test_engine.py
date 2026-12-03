@@ -119,3 +119,27 @@ def test_async_poll_returns_output_when_done(make_engine):
     assert eng.async_poll(50)["executing"] is True
     assert _wait(lambda: not eng.async_poll(100).get("executing"))
     assert eng.async_poll(10)["output"] == "finished: aut; go"
+
+
+def test_soft_step_returns_its_errors_without_failing_the_call(make_engine):
+    eng, _ = make_engine()
+
+    def fn(ops):
+        value, errors, _ = ops.soft(lambda: ops.eva("(NOTANITEM)"))
+        return {"value": value, "soft_errors": errors, "efl": ops.eva("(EFL)")}
+
+    r = eng.with_ops(fn)
+    assert r["ok"] is True and r["errors"] == []
+    assert r["value"] is None and r["soft_errors"] and r["efl"] == 50.0
+
+
+def test_surface_table_survives_an_unavailable_semi_diameter(make_engine, monkeypatch):
+    from codev_mcp import server
+
+    eng, _ = make_engine()
+    monkeypatch.setattr(server, "engine", eng)
+    r = server.get_surface_table()  # the fake has no (SD ...) item, like a failed ray trace
+    assert r["ok"] is True
+    assert [row["radius"] for row in r["surfaces"]][1:3] == [20.0, -20.0]
+    assert all(row["semi_diameter"] is None for row in r["surfaces"])
+    assert set(r["semi_diameter_unavailable"]) == {"0", "1", "2", "3"}

@@ -23,14 +23,20 @@ repository.
 
 Works reliably on other lenses and other machines.
 
-- [ ] Wider live coverage: zoom, finite conjugates, mirrors, aspheres,
-      decentered systems, and a second CODE V version (2026 Update 0.1).
+- [x] Wider live coverage: `scripts/coverage_test.py` runs the core tools on
+      zoom, afocal, finite-object, mirror, aspheric and decentered sample
+      lenses, and `--sweep` covers all 160 sample lenses.
+- [ ] A second CODE V version. The 2026 Update 0.1 install that was
+      registered machine-wide has since been removed; testing another version
+      needs one installed and selected through COM.
 - [x] A fake CODE V layer so unit tests run in CI without a licence.
 - [x] GitHub Actions running the unit tests on every push.
 - [x] MCP tool annotations (read-only, destructive, idempotent hints).
 - [x] Packaging ready for PyPI; publishing itself still to do.
 - [ ] Publish to PyPI (trusted publishing from a release tag).
-- [ ] `codev-mcp-doctor`: checks install, licence and data folder.
+- [x] `codev-mcp-doctor`: checks install, COM registration, AppData
+      redirection, data folder, reference data, leftover processes, and
+      optionally the licence (`--engine`).
 - [x] Contribution sign-off (DCO), so a later handover stays simple.
 
 **Done when** CI runs on every push, a second machine installs from PyPI, and

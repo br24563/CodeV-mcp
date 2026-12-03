@@ -34,6 +34,20 @@ comes from your own licensed install and stays on your machine. Until it is
 built, the reference tools return an "unavailable" result and everything else
 works.
 
+## Check the setup
+
+```powershell
+.venv\Scripts\codev-mcp-doctor.exe
+.venv\Scripts\codev-mcp-doctor.exe --engine
+```
+
+It checks Python and the packages, which CODE V install the COM registration
+points at (and whether any registration is stale), whether this process's
+AppData folders are redirected into a packaged app's private store, the data
+folder, the reference database and leftover background CODE V processes, and
+prints a fix for anything wrong. `--engine` also starts CODE V once, which
+takes a licence seat. `--json` gives machine-readable output.
+
 ## Unit tests
 
 ```powershell
@@ -52,6 +66,7 @@ them on every push. The live checks below drive a real CODE V.
 .venv\Scripts\python.exe scripts\edit_test.py
 .venv\Scripts\python.exe scripts\field_test.py
 .venv\Scripts\python.exe scripts\idle_test.py
+.venv\Scripts\python.exe scripts\coverage_test.py
 .venv\Scripts\python.exe scripts\snapshot_test.py
 .venv\Scripts\python.exe scripts\plot_test.py
 .venv\Scripts\python.exe scripts\mcp_client_test.py
@@ -69,6 +84,10 @@ them on every push. The live checks below drive a real CODE V.
 - `snapshot_test` saves, wrecks and restores a lens, and checks that a
   restore that does not match its fingerprint is reported.
 - `plot_test` renders every plot kind from a deliberately long folder path.
+- `coverage_test` runs the core tools on nine sample lenses chosen to cover
+  zoom, afocal, finite-object, mirror, aspheric and decentered systems, and
+  checks the results make sense. `--sweep` runs the read-only tools on every
+  sample lens in the install.
 - `mcp_client_test` launches the server over stdio and calls its tools the
   way an agent would.
 

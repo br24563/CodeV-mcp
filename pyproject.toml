@@ -40,6 +40,7 @@ Roadmap = "https://github.com/br24563/CodeV-mcp/blob/main/ROADMAP.md"
 [project.scripts]
 codev-mcp = "codev_mcp.server:main"
 codev-mcp-build-data = "codev_mcp.build_data:main"
+codev-mcp-doctor = "codev_mcp.doctor:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codev_mcp"]

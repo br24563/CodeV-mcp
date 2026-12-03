@@ -111,6 +111,10 @@ class FakeCodeV:
                 value = s[key]
         elif e == "(EFL)":
             value = 50.0
+        elif e == "(AFC)":
+            value = 0.0
+        elif e == "(ADM)":
+            value = "MR"
         elif e == "(STO)":
             value = float(self.stop)
         if value is None:

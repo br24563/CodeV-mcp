@@ -191,20 +191,33 @@ def get_surface_table() -> dict[str, Any]:
 
     Surface 0 is the object and the last row is the image. A radius of 1e18
     means flat, a thickness of 1e10 means infinite, and an empty glass is air.
+    Semi-diameters come from a ray trace: where it fails (a ray missing a
+    surface, total internal reflection) that value is null and
+    `semi_diameter_unavailable` says why; the rest of the table is unaffected.
     """
     counts = engine.counts()
     if not counts["ok"]:
         return counts
     n = counts["surfaces"]
+    names = ["SO" if s == 0 else ("SI" if s == n - 1 else f"S{s}") for s in range(n)]
     exprs: dict[str, str] = {}
-    for s in range(n):
-        name = "SO" if s == 0 else ("SI" if s == n - 1 else f"S{s}")
+    for s, name in enumerate(names):
         exprs[f"{s}.radius"] = f"(RDY {name})"
         exprs[f"{s}.thickness"] = f"(THI {name})"
         exprs[f"{s}.glass"] = f"(GLA {name})"
-        exprs[f"{s}.semi_diameter"] = f"(SD {name})"
     result = engine.evaluate_many(exprs)
     values = result.pop("values", {})
+
+    def semi_diameters(ops: Any) -> dict:
+        sds, problems = {}, {}
+        for s, name in enumerate(names):
+            value, errors, _ = ops.soft(lambda name=name: ops.eva(f"(SD {name})"))
+            sds[s] = value if not errors else None
+            if errors:
+                problems[s] = errors[0].split(": ", 1)[-1]
+        return {"sds": sds, "problems": problems}
+
+    sd = engine.with_ops(semi_diameters)
     rows = []
     for s in range(n):
         rows.append(
@@ -214,10 +227,12 @@ def get_surface_table() -> dict[str, Any]:
                 "radius": values.get(f"{s}.radius"),
                 "thickness": values.get(f"{s}.thickness"),
                 "glass": values.get(f"{s}.glass"),
-                "semi_diameter": values.get(f"{s}.semi_diameter"),
+                "semi_diameter": sd.get("sds", {}).get(s),
             }
         )
     result["surfaces"] = rows
+    if sd.get("problems"):
+        result["semi_diameter_unavailable"] = {str(k): v for k, v in sd["problems"].items()}
     return result
 
 

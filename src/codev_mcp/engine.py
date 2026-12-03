@@ -51,6 +51,14 @@ class _EventLog:
             self.warnings[start:] = kept
         return dropped
 
+    def take_since(self, e0: int, w0: int) -> tuple[list[str], list[str]]:
+        """Remove and return the errors and warnings added after these indices."""
+        with self._lock:
+            errors, warnings = self.errors[e0:], self.warnings[w0:]
+            del self.errors[e0:]
+            del self.warnings[w0:]
+        return errors, warnings
+
     def drain(self) -> dict[str, list[str]]:
         with self._lock:
             out = {
@@ -493,6 +501,22 @@ class Ops:
         if new:
             raise CodeVError(f"{expression}: {'; '.join(new)}")
         return value
+
+    def soft(self, fn: Callable[[], Any]) -> tuple[Any, list[str], list[str]]:
+        """Run an optional step; its CODE V errors and warnings are returned, not
+        added to the call's envelope. For values that may legitimately be
+        unavailable (a semi-diameter that needs a ray trace, a PSF on a system
+        it does not support) without failing a result that is otherwise valid.
+        Returns (result or None if it raised, errors, warnings).
+        """
+        e0, w0 = len(self._log.errors), len(self._log.warnings)
+        try:
+            result = fn()
+        except Exception as exc:
+            result = None
+            self._log.add("errors", _describe(exc))
+        errors, warnings = self._log.take_since(e0, w0)
+        return result, errors, warnings
 
     def eva_expecting(self, expression: str, warning: str) -> tuple[Any, bool]:
         """Evaluate a read that may raise one known, harmless warning.

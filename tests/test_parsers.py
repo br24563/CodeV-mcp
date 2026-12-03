@@ -90,6 +90,26 @@ def test_field_aberrations_derived_values(make_engine):
     assert "lens side" in r["sign_convention"]
 
 
+def test_field_aberrations_on_axis_only_is_not_applicable(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    factory.last.outputs["FIE; PLO NO; GO"] = (
+        "Warning: Field values will not be calculated for zoom position  1.\n"
+        "               Field calculations are not done unless at least one field has\n"
+    )
+    r = analyses.field_aberrations(eng, 1)
+    assert r["ok"] is False and r["not_applicable"] is True and "on-axis" in r["error_detail"]
+
+
+def test_field_aberrations_declines_a_decentered_system(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    factory.last.outputs["FIE; PLO NO; GO"] = (
+        "Warning: System is non-rotationally symmetric. The Field Curves (FIE) analysis is\n" + FIE)
+    r = analyses.field_aberrations(eng, 1)
+    assert r["ok"] is False and r["not_applicable"] is True and "FMA" in r["error_detail"]
+
+
 def test_field_aberrations_refuses_a_field_map(make_engine):
     eng, factory = make_engine()
     eng.start()
