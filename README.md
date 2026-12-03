@@ -88,6 +88,12 @@ them on every push. The live checks below drive a real CODE V.
   zoom, afocal, finite-object, mirror, aspheric and decentered systems, and
   checks the results make sense. `--sweep` runs the read-only tools on every
   sample lens in the install.
+- `optimize_test` runs `optimize` on the Cooke triplet and a zoom lens:
+  constraints met, undo by snapshot, wavefront error function, and a
+  constraint CODE V rejects (it is named, and the run is marked failed).
+- `version_check OLD_DIR NEW_DIR` compares two CODE V installs without a
+  licence: the COM methods the tools call, the manual pages they rely on,
+  sample lenses and glass catalogs. Run it when a new CODE V version arrives.
 - `mcp_client_test` launches the server over stdio and calls its tools the
   way an agent would.
 
@@ -202,6 +208,7 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
+| `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights; reports the error function, per-cycle history, variables before and after, and whether each constraint was met |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `reference_status` | Whether the reference data is built and what it holds |
 | `search_manual` / `read_manual_page` | Full-text search of the CODE V help, then read a page |
@@ -239,8 +246,12 @@ launches the server with a trimmed environment (the Python SDK's
 pass the full environment through.
 
 Which install runs is decided by the COM registration of the ProgID, and a
-per-user registration (HKCU) overrides the machine-wide one. `start_session`
-reports the version that actually answered.
+per-user registration (HKCU) overrides the machine-wide one. With several
+versions installed, CODE V points it at the last version installed or the last
+one run, so starting a version from its own shortcut once makes it the one
+the server drives. `codev-mcp-doctor` shows which install COM resolves to, and
+`start_session` reports the version that actually answered. A version needs
+its own licence feature: CODE V names the version in the licence error.
 
 ## Layout
 

@@ -1,0 +1,242 @@
+"""Typed optimization: build the AUT run from structured input, run it, read the result.
+
+The run is assembled from validated parts (no free command text), the lens is
+snapshotted first, and the result is read from CODE V's own database items
+(AUT.ERF for the error function and its parts) rather than parsed from the
+listing; only the per-cycle history comes from the listing. Each constraint's
+achieved value is read back so the caller can see whether it was met.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from typing import Any
+
+from codev_mcp import edits, snapshots
+from codev_mcp.engine import CodeVEngine, CodeVError, Ops
+
+QUANTITY = re.compile(r"^[A-Z][A-Z0-9]{1,5}$")
+QUALIFIERS = re.compile(r"^[A-Za-z0-9 .]*$")  # e.g. "S3", "S1..11", "Z2 F3", "MEC"
+INVALID_ERF = 9.999e9
+
+THICKNESS_LIMITS = {
+    "max_center": "MXT",
+    "min_center": "MNT",
+    "min_edge": "MNE",
+    "min_air_axial": "MNA",
+    "min_air_edge": "MAE",
+}
+
+# The last run's specification, so a result can be collected after a long run.
+_last: dict[str, Any] = {}
+
+
+def _number(value: Any, label: str) -> str:
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} must be a number, not {value!r}.")
+    return f"{x:.12g}"
+
+
+def build_command(
+    constraints: list[dict] | None,
+    thickness_limits: dict | None,
+    field_weights: list[float] | None,
+    error_function: str,
+    cycles: int,
+) -> tuple[str, list[dict]]:
+    """The AUT command and a normalised list of the constraints it contains."""
+    if not 1 <= int(cycles) <= 500:
+        raise ValueError("cycles must be 1..500.")
+    parts = ["AUT", f"MXC {int(cycles)}"]
+    if error_function == "wavefront":
+        parts.append("WFR Yes")
+    elif error_function != "ray":
+        raise ValueError("error_function must be 'ray' or 'wavefront'.")
+    for key, value in (thickness_limits or {}).items():
+        if key not in THICKNESS_LIMITS:
+            raise ValueError(f"thickness_limits keys are {sorted(THICKNESS_LIMITS)}, not {key!r}.")
+        if value is not None:
+            parts.append(f"{THICKNESS_LIMITS[key]} {_number(value, key)}")
+    for i, w in enumerate(field_weights or [], start=1):
+        parts.append(f"WTF F{i} {_number(w, f'field_weights[{i - 1}]')}")
+    normalised = []
+    for c in constraints or []:
+        q = str(c.get("quantity", "")).strip().upper()
+        quals = str(c.get("qualifiers") or "").strip()
+        if not QUANTITY.match(q):
+            raise ValueError(f"Constraint quantity {q!r} is not a CODE V constraint keyword (e.g. EFL, OAL, BFL, CT).")
+        if not QUALIFIERS.match(quals):
+            raise ValueError(f"Constraint qualifiers {quals!r} may contain only letters, digits, spaces and '.'.")
+        eq, lo, hi = c.get("equals"), c.get("min"), c.get("max")
+        if eq is not None and (lo is not None or hi is not None):
+            raise ValueError(f"{q}: give either equals, or min and/or max.")
+        if eq is None and lo is None and hi is None:
+            raise ValueError(f"{q}: give equals, min or max.")
+        text = f"{q} {quals}".strip()
+        if eq is not None:
+            text += f" = {_number(eq, q)}"
+        else:
+            if lo is not None:
+                text += f" > {_number(lo, q)}"
+            if hi is not None:
+                text += f" < {_number(hi, q)}"
+        parts.append(text)
+        normalised.append({"quantity": q, "qualifiers": quals, "equals": eq, "min": lo, "max": hi})
+    parts.append("GO")
+    return "; ".join(parts), normalised
+
+
+def _variable_values(ops: Ops) -> dict[str, Any]:
+    out = {}
+    for v in edits.list_variables_in(ops)["variables"]:
+        s, param = v["surface"], v["parameter"]
+        q = edits._name(ops, s)
+        expr = {"radius": f"(RDY {q})", "thickness": f"(THI {q})", "glass": f"(GLA {q})"}[param]
+        value, errors, _ = ops.soft(lambda expr=expr: ops.eva(expr))
+        out[f"S{s} {param}"] = None if errors else value
+    return out
+
+
+def _erf(ops: Ops) -> dict[str, Any]:
+    out = {}
+    for key, expr in (("total", "(AUT.ERF ALL)"), ("aberration", "(AUT.ERF ABR)"), ("constraint", "(AUT.ERF CON)")):
+        value, errors, _ = ops.soft(lambda expr=expr: ops.eva(expr))
+        out[key] = None if errors or value is None or (isinstance(value, float) and (value < 0 or value >= INVALID_ERF)) else value
+    valid, errors, _ = ops.soft(lambda: ops.eva("(OPT ERF)"))
+    out["valid"] = None if errors else (valid == 1.0)
+    return out
+
+
+def _constraint_values(ops: Ops, constraints: list[dict]) -> list[dict]:
+    rows = []
+    for c in constraints:
+        expr = f"({c['quantity']} {c['qualifiers']})".replace(" )", ")")
+        value, errors, _ = ops.soft(lambda expr=expr: ops.eva(expr))
+        row = {**c, "value": None if errors else value}
+        if row["value"] is None:
+            row["status"] = "value not readable as a database item"
+        elif isinstance(row["value"], (int, float)):
+            v = float(row["value"])
+            tol = 1e-6 * max(1.0, abs(c["equals"])) if c["equals"] is not None else 0.0
+            if c["equals"] is not None:
+                row["status"] = "met" if abs(v - c["equals"]) <= tol else f"off by {v - c['equals']:.6g}"
+            else:
+                low_ok = c["min"] is None or v >= c["min"] - 1e-9
+                high_ok = c["max"] is None or v <= c["max"] + 1e-9
+                row["status"] = "met" if low_ok and high_ok else "violated"
+        rows.append(row)
+    return rows
+
+
+def _history(listing: str) -> list[float]:
+    """Error function per cycle. CODE V prints each cycle's block twice, so key by cycle number."""
+    by_cycle: dict[int, float] = {}
+    for m in re.finditer(r"CYCLE NUMBER\s+(\d+):\s*ERR\.\s*F\.\s*=\s*(-?[\d.]+(?:[eE][-+]?\d+)?)", listing):
+        by_cycle.setdefault(int(m.group(1)), float(m.group(2)))
+    return [by_cycle[k] for k in sorted(by_cycle)]
+
+
+def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[dict] | None,
+          thickness_limits: dict | None, field_weights: list[float] | None, error_function: str,
+          cycles: int, release_solves: bool) -> dict:
+    command, normalised = build_command(constraints, thickness_limits, field_weights, error_function, cycles)
+    if variables:
+        r = edits.set_variables(engine, variables, release_solves)
+        if not r["ok"]:
+            return {**r, "ok": False, "note": "Variables could not be set; optimization not started."}
+
+    def fn(ops: Ops) -> dict:
+        if ops.cv.IsExecutingCommand:
+            return {"ok": False, "error_detail": "A long command is already running."}
+        varying = edits.list_variables_in(ops)["variables"]
+        if not varying:
+            return {"ok": False, "error_detail": "Nothing is variable. Pass variables, or use set_variables first."}
+        snap = snapshots.save_in(engine, ops, snapshots.auto_label(), f"before optimize: {command[:100]}", True)
+        if not snap.get("ok", True):
+            return {"ok": False, "error_detail": "Snapshot failed; optimization not started.", "snapshot": snap}
+        before = {"variables": _variable_values(ops), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
+        ops.cv.AsyncCommand(command)
+        _last.clear()
+        _last.update(command=command, constraints=normalised, before=before, snapshot=snap["label"],
+                     started=time.time())
+        return {"started": True, "command": command, "snapshot": snap["label"], "variable_count": len(varying)}
+
+    return engine.with_ops(fn)
+
+
+def result(engine: CodeVEngine, listing: str | None = None) -> dict:
+    if not _last:
+        return {"ok": False, "error_detail": "No optimization has been started by this server."}
+
+    def fn(ops: Ops) -> dict:
+        if ops.cv.IsExecutingCommand:
+            return {"executing": True, "elapsed_s": round(time.time() - _last["started"], 1)}
+        text = listing if listing is not None else str(ops.cv.CommandOutput or "")
+        history = _history(text)
+        after = {"variables": _variable_values(ops), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
+        changes = {
+            k: {"before": _last["before"]["variables"].get(k), "after": v}
+            for k, v in after["variables"].items()
+        }
+        out: dict[str, Any] = {
+            "executing": False,
+            "command": _last["command"],
+            "snapshot": _last["snapshot"],
+            "error_function": _erf(ops),
+            "history": {"cycles": max(len(history) - 1, 0), "first": history[0] if history else None,
+                        "last": history[-1] if history else None, "values": history[:60]},
+            "variables": changes,
+            "constraints": _constraint_values(ops, _last["constraints"]),
+            "efl": {"before": _last["before"]["efl"], "after": after["efl"]},
+            "note": f"Undo with restore_snapshot('{_last['snapshot']}').",
+        }
+        unmet = [c for c in out["constraints"] if c.get("status") not in ("met", "value not readable as a database item")]
+        if unmet:
+            out["warning"] = f"{len(unmet)} constraint(s) not met."
+        if not history:
+            out["listing_tail"] = text[-1500:]
+        return out
+
+    return engine.with_ops(fn)
+
+
+def run(engine: CodeVEngine, wait_s: float, **spec: Any) -> dict:
+    started = start(engine, **spec)
+    if not started.get("started"):
+        return started
+    deadline = time.time() + max(0.0, min(float(wait_s), 600.0))
+    # CODE V reports problems in the run (a rejected constraint, ray failures)
+    # as events, at the start or while it executes; keep them for the report.
+    errors: list[str] = list(started.get("errors", []))
+    warnings: list[str] = list(started.get("warnings", []))
+    while time.time() < deadline:
+        poll = engine.async_poll(1000)
+        errors += poll.get("errors", [])
+        warnings += poll.get("warnings", [])
+        if not poll.get("executing"):
+            break
+    r = result(engine)
+    r["errors"] = errors + r.get("errors", [])
+    r["warnings"] = warnings + r.get("warnings", [])
+    if r["errors"]:
+        r["ok"] = False
+    # CODE V skips a constraint it does not accept (e.g. "Invalid constraint
+    # BFL") and runs on without it; say so on that constraint's row.
+    rejected = {m.group(1).upper() for e in r["errors"] if (m := re.search(r"Invalid constraint\s+(\w+)", e))}
+    for c in r.get("constraints", []):
+        if c["quantity"] in rejected:
+            c["status"] = "rejected by CODE V: not a valid constraint, so the run went ahead without it"
+    if rejected:
+        r["warning"] = (r.get("warning", "") + " " if r.get("warning") else "") + \
+            f"CODE V rejected constraint(s) {sorted(rejected)}; the result was optimized without them."
+    if r.get("executing"):
+        r["hint"] = "Still running. Call get_optimization_result later, or stop_long_command to halt it."
+        r["snapshot"] = started["snapshot"]
+        r["command"] = started["command"]
+    return r
+
+
+__all__ = ["build_command", "run", "start", "result", "CodeVError"]

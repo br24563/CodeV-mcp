@@ -15,6 +15,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import analyses, edits, plots, reference, snapshots
+from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine
 
 INSTRUCTIONS = """\
@@ -29,6 +30,7 @@ Commands are CODE V command-line syntax; separate several with `;`. Values are
 read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
 Surface 0 is the object and the last surface is the image.
 
+To optimize, use `optimize` with structured constraints rather than raw AUT text.
 To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
 `delete_surface` and `set_stop`, which confirm each change by reading it back,
 over raw commands. `list_variables` shows what optimization would vary.
@@ -507,6 +509,68 @@ def search_glass(
     return reference.search_glass(
         nd, vd, nd_tolerance, vd_tolerance, catalogs, limit, include_discontinued
     )
+
+
+# -- optimization -------------------------------------------------------------
+
+
+class Constraint(BaseModel):
+    quantity: str = Field(description="CODE V constraint keyword, e.g. EFL, BFL, OAL, IMD, DST, CT, ET.")
+    qualifiers: str = Field("", description="Optional qualifiers, e.g. 'S3', 'S1..11', 'Z2'.")
+    equals: float | None = Field(None, description="Target value (equality constraint).")
+    min: float | None = Field(None, description="Lower bound.")
+    max: float | None = Field(None, description="Upper bound.")
+
+
+class ThicknessLimits(BaseModel):
+    max_center: float | None = Field(None, description="MXT: maximum element center thickness.")
+    min_center: float | None = Field(None, description="MNT: minimum element center thickness.")
+    min_edge: float | None = Field(None, description="MNE: minimum element edge thickness.")
+    min_air_axial: float | None = Field(None, description="MNA: minimum axial air space.")
+    min_air_edge: float | None = Field(None, description="MAE: minimum edge air space.")
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
+def optimize(
+    constraints: list[Constraint] | None = None,
+    variables: list[VariableChange] | None = None,
+    thickness_limits: ThicknessLimits | None = None,
+    field_weights: list[float] | None = None,
+    error_function: Literal["ray", "wavefront"] = "ray",
+    cycles: int = 25,
+    wait_s: float = 180.0,
+    release_solves: bool = False,
+) -> dict[str, Any]:
+    """Run CODE V's optimization (AUT) from structured settings and report the result.
+
+    `variables` (optional) are applied first, as with set_variables; otherwise
+    the lens's current variables are used. `constraints` hold targets or
+    bounds, e.g. {"quantity": "EFL", "equals": 50} or {"quantity": "OAL",
+    "qualifiers": "S1..6", "max": 20}. `thickness_limits` set the general
+    thickness constraints, `field_weights` one weight per field (default
+    equal), `error_function` "ray" (transverse ray aberrations, the default)
+    or "wavefront" (wavefront variance). The lens is snapshotted first.
+
+    Returns the error function after the run (total, aberration and
+    constraint parts, from CODE V's database), the per-cycle history, every
+    variable before and after, and each constraint's achieved value and
+    whether it was met. If the run outlasts `wait_s`, the result says so; call
+    get_optimization_result later.
+    """
+    return optimizer.run(
+        engine, wait_s,
+        variables=[v.model_dump() for v in variables] if variables else None,
+        constraints=[c.model_dump() for c in constraints] if constraints else None,
+        thickness_limits=thickness_limits.model_dump() if thickness_limits else None,
+        field_weights=field_weights, error_function=error_function, cycles=cycles,
+        release_solves=release_solves,
+    )
+
+
+@mcp.tool(annotations=_read_only())
+def get_optimization_result() -> dict[str, Any]:
+    """Result of the last optimize run: still executing, or the full report as optimize returns it."""
+    return optimizer.result(engine)
 
 
 # -- long-running commands ----------------------------------------------------

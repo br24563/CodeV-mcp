@@ -26,9 +26,13 @@ Works reliably on other lenses and other machines.
 - [x] Wider live coverage: `scripts/coverage_test.py` runs the core tools on
       zoom, afocal, finite-object, mirror, aspheric and decentered sample
       lenses, and `--sweep` covers all 160 sample lenses.
-- [ ] A second CODE V version. The 2026 Update 0.1 install that was
-      registered machine-wide has since been removed; testing another version
-      needs one installed and selected through COM.
+- [ ] A second CODE V version (2026.01, "2026 Update 0.1"). Done without a
+      licence, with `scripts/version_check.py`: the COM type library matches
+      2025.03 exactly (all 21 members the tools use present and unchanged),
+      the manual pages the tools rely on are unchanged apart from an example
+      path and chapter numbers, the 160 sample lenses are the same, and the
+      reference data builds from its files and passes the reference test.
+      Still to do: the live suite, which needs a CODE V 2026 licence.
 - [x] A fake CODE V layer so unit tests run in CI without a licence.
 - [x] GitHub Actions running the unit tests on every push.
 - [x] MCP tool annotations (read-only, destructive, idempotent hints).
@@ -46,8 +50,11 @@ the live suite passes on both CODE V versions.
 
 Covers a designer's main workflow without raw commands.
 
-- Typed optimization: variables, constraints, field weights, run, parsed
-  result (the trial needed raw `AUT` text).
+- [x] Typed optimization (`optimize`): variables, constraints, thickness
+  limits, field weights, error function type and cycles; the result comes
+  from CODE V's database (AUT.ERF), with per-cycle history, variables before
+  and after, and each constraint's achieved value. Constraints CODE V rejects
+  are named rather than silently dropped.
 - System data: fields, wavelengths, aperture.
 - Aspheres and zoom.
 - Tolerancing: sensitivities, Monte Carlo, compensators.

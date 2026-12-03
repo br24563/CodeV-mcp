@@ -313,29 +313,31 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
     return engine.with_ops(fn)
 
 
-def list_variables(engine: CodeVEngine) -> dict:
-    def fn(ops: Ops) -> dict:
-        variables, coupled, solves = [], [], []
-        for row in control_codes(ops):
-            for param, code in PARAMETER_CODES.items():
-                value = row.get(code)
-                desc = _describe_code(value)
-                entry = {"surface": row["surface"], "parameter": param}
-                if desc == "variable":
-                    variables.append(entry)
-                elif desc.startswith("coupled"):
-                    coupled.append({**entry, "group": int(value)})
-                elif desc.startswith("solve"):
-                    solves.append({**entry, "solve": value})
-        return {
-            "variables": variables,
-            "coupled": coupled,
-            "solves": solves,
-            "note": "Everything not listed is frozen. Coupled entries with the same group vary "
-            "together; a negative group varies with opposite sign.",
-        }
+def list_variables_in(ops: Ops) -> dict:
+    """Same as ``list_variables``, inside an existing COM call."""
+    variables, coupled, solves = [], [], []
+    for row in control_codes(ops):
+        for param, code in PARAMETER_CODES.items():
+            value = row.get(code)
+            desc = _describe_code(value)
+            entry = {"surface": row["surface"], "parameter": param}
+            if desc == "variable":
+                variables.append(entry)
+            elif desc.startswith("coupled"):
+                coupled.append({**entry, "group": int(value)})
+            elif desc.startswith("solve"):
+                solves.append({**entry, "solve": value})
+    return {
+        "variables": variables,
+        "coupled": coupled,
+        "solves": solves,
+        "note": "Everything not listed is frozen. Coupled entries with the same group vary "
+        "together; a negative group varies with opposite sign.",
+    }
 
-    return engine.with_ops(fn)
+
+def list_variables(engine: CodeVEngine) -> dict:
+    return engine.with_ops(list_variables_in)
 
 
 def insert_surface(

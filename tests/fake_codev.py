@@ -42,6 +42,8 @@ class FakeCodeV:
         self.stopped = False
         self.commands: list[str] = []
         self.outputs: dict[str, str] = {}
+        self.values: dict[str, Any] = {}  # extra database items, keyed by upper-case expression
+        self.async_text: str | None = None  # listing an AsyncCommand produces
         # object, two surfaces of one element, image
         self.surfaces = [
             {"rdy": FLAT, "thi": 1e10, "gla": "", "cir": None},
@@ -92,6 +94,9 @@ class FakeCodeV:
 
     def EvaluateExpression(self, expression: str) -> Any:  # noqa: N802
         e = expression.strip().upper()
+        if e in self.values:
+            self._last = self.values[e]
+            return self._last
         if e == "(CVV)":
             if self._licence_error:
                 self._events.OnLicenseError("Cannot connect to license server")
@@ -111,6 +116,8 @@ class FakeCodeV:
                 value = s[key]
         elif e == "(EFL)":
             value = 50.0
+        elif e == "(TIT)":
+            value = "Fake test lens"
         elif e == "(AFC)":
             value = 0.0
         elif e == "(ADM)":
@@ -134,7 +141,13 @@ class FakeCodeV:
         if m := re.fullmatch(r"THI (S\w+) (-?[\d.]+(?:E-?\d+)?)", up):
             self.surfaces[self._surface(m.group(1))]["thi"] = float(m.group(2))
             return "Command End:\r\n"
-        if up.startswith("RES ") or up.startswith("SAV "):
+        if up.startswith("SAV "):
+            # Write the file, as CODE V does, so snapshot code can see it.
+            path = text.strip()[4:].strip().strip('"')
+            with open(path, "wb") as fh:
+                fh.write(b"fake lens")
+            return "Command End:\r\n"
+        if up.startswith("RES "):
             return "Command End:\r\n"
         if up.startswith("WARN"):
             self._events.OnCodeVWarning("Warning: something to note")
@@ -144,8 +157,11 @@ class FakeCodeV:
 
     def AsyncCommand(self, text: str) -> None:  # noqa: N802
         self.commands.append(text)
+        # Like CODE V, reject a constraint keyword it does not accept, and run on.
+        for word in re.findall(r";\s*(BFL)\b", text.upper()):
+            self._events.OnCodeVError(f"Error: Invalid constraint {word}")
         self._executing_until = time.monotonic() + self.async_seconds
-        self._async_output = f"finished: {text}"
+        self._async_output = self.async_text if self.async_text is not None else f"finished: {text}"
 
     @property
     def IsExecutingCommand(self) -> bool:  # noqa: N802
