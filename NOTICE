@@ -1,0 +1,12 @@
+CodeV-mcp
+Copyright 2026 The CodeV-mcp Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+CodeV-mcp is an independent project. It is not affiliated with, endorsed by,
+or sponsored by Synopsys, Inc. CODE V is a trademark of Synopsys, Inc.
+
+This project contains no CODE V software, documentation or data. It drives a
+separately licensed CODE V installation at run time, and the reference data it
+builds (manual index and glass tables) is generated locally from the user's own
+installation and is not distributed.

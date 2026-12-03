@@ -233,3 +233,14 @@ reports the version that actually answered.
   `index_source` says which.
 - CTE is reported in ppm/K for the catalog's stated temperature range.
 - Catalog properties stored as 0 mean "not given" and are left out.
+
+## Licence
+
+Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+This is an independent project, not affiliated with or endorsed by Synopsys.
+CODE V is a trademark of Synopsys, Inc. The repository contains no CODE V
+software, documentation or data: the server drives your own licensed install,
+and the reference data it builds stays on your machine. Please keep
+vendor-derived material (manual text, glass catalogues, CODE V lens files) out
+of issues and pull requests.
