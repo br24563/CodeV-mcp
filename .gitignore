@@ -11,3 +11,6 @@ build/
 
 # Machine-specific MCP registration (absolute paths)
 .mcp.json
+
+# Lens files: CODE V binary, often derived from vendor sample lenses
+lenses/

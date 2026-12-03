@@ -4,6 +4,10 @@ Experimental MCP server that lets a coding agent drive CODE V through its COM
 API. Code only: it uses your own licensed CODE V install at runtime and ships
 no vendor data.
 
+For what an agent does with it, see [the first trial](demos/cooke1-trial.md):
+ten prompts on the Cooke triplet sample, from glass lookups to an optimization
+and a four-glass substitution study, and what the trial changed in the tools.
+
 ## Requirements
 
 - Windows with CODE V installed and its COM server registered (the installer does this)

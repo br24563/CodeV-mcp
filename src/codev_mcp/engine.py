@@ -15,6 +15,7 @@ a command that ran cleanly. Nothing here raises for an engine-side failure.
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 import threading
@@ -22,6 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
+from codev_mcp import procs  # noqa: E402
 from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F401
 
 DEFAULT_PROGID = "CodeV.Application"
@@ -228,32 +230,35 @@ class CodeVEngine:
         import win32com.client as wc
 
         os.makedirs(self.start_dir, exist_ok=True)
+        before = procs.pids("cvgui.exe")
+        cv = None
         try:
-            cv = wc.DispatchWithEvents(self.progid, _make_handler(self._log))
-            self._events_attached = True
-        except Exception:
-            # Events need a generated type-library wrapper; fall back without them.
-            cv = wc.Dispatch(self.progid)
-            self._events_attached = False
-        cv.StartingDirectory = self.start_dir
-        # Default is 256 KB; a full LIS of a large lens can exceed it.
-        cv.MaxTextBufferSize = 4_000_000
-        cv.StartCodeV()
-        # StartCodeV returns even when the licence checkout failed, leaving a
-        # session that silently ignores commands. Probe it before trusting it.
-        try:
-            cv.EvaluateExpression("(CVV)")
-            healthy = not self._log.errors
-        except Exception:
-            healthy = False
-        if not healthy:
             try:
-                cv.StopCodeV()
+                cv = wc.DispatchWithEvents(self.progid, _make_handler(self._log))
+                self._events_attached = True
             except Exception:
-                pass
-            raise RuntimeError(
-                "CODE V started but is not usable (see errors; usually a licence problem)."
-            )
+                # Events need a generated type-library wrapper; fall back without them.
+                cv = wc.Dispatch(self.progid)
+                self._events_attached = False
+            # CODE V checks the folder here, before StartCodeV.
+            cv.StartingDirectory = self.start_dir
+            # Default is 256 KB; a full LIS of a large lens can exceed it.
+            cv.MaxTextBufferSize = 4_000_000
+            cv.StartCodeV()
+            # StartCodeV returns even when the licence checkout failed, leaving a
+            # session that silently ignores commands. Probe it before trusting it.
+            try:
+                cv.EvaluateExpression("(CVV)")
+                healthy = not self._log.errors
+            except Exception:
+                healthy = False
+            if not healthy:
+                raise RuntimeError(
+                    "CODE V started but is not usable (see errors; usually a licence problem)."
+                )
+        except Exception:
+            self._abandon_start(cv, before)
+            raise
         self._cv = cv
         self._start_watchdog()
         if self._idle_label and self.on_restart is not None:
@@ -272,6 +277,26 @@ class CodeVEngine:
                 "Use restore_snapshot or open_lens.",
                 "restore": restored,
             }
+
+    def _abandon_start(self, cv: Any, before: set[int]) -> None:
+        """Undo a failed start so it leaves no cvgui/codevm running (see procs.py).
+
+        Only cvgui.exe processes that appeared during this start are ended. A
+        CODE V started by another program in the same few seconds would also
+        match; that window is short and only matters when a start fails.
+        """
+        if cv is not None:
+            for close in (getattr(cv, "StopCodeV", None), getattr(cv, "close", None)):
+                try:
+                    if close:
+                        close()
+                except Exception:
+                    pass
+            del cv
+        gc.collect()
+        time.sleep(1.0)
+        for pid in procs.pids("cvgui.exe") - before:
+            procs.terminate_tree(pid)
 
     # -- session -----------------------------------------------------------
 
