@@ -54,3 +54,26 @@ def test_main_exit_codes(monkeypatch, capsys):
     assert doctor.main(["--strict"]) == 1
     monkeypatch.setattr(doctor, "run", lambda engine=False: [doctor.Check("c", "FAIL", "", "fix it")])
     assert doctor.main([]) == 1
+
+
+def test_engine_check_shows_codevs_own_licence_message(monkeypatch):
+    from codev_mcp import engine as engine_mod
+
+    class Engine:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            return {"ok": False, "exception": "RuntimeError: not usable",
+                    "errors": ["License error: LM Error: [CODE V 2026.07] license server machine cannot be reached."]}
+
+        def shutdown(self):
+            pass
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(engine_mod, "CodeVEngine", Engine)
+    check = doctor.check_engine()
+    assert check.status == "FAIL" and "2026.07" in check.detail
+    assert "licence" in check.remedy.lower() or "license" in check.remedy.lower()

@@ -245,14 +245,22 @@ def check_engine() -> Check:
     """Start CODE V once, the way the server does, and stop it."""
     from codev_mcp.engine import CodeVEngine
 
+    print("Starting CODE V; if the licence server cannot be reached this can take a few minutes...",
+          file=sys.stderr, flush=True)
     eng = CodeVEngine(idle_seconds=None)
     try:
         r = eng.start()
         if not r["ok"]:
-            detail = r.get("exception") or "; ".join(r.get("errors", []))
+            # CODE V's own messages (e.g. the licence error naming the version) say the most.
+            codev = "; ".join(r.get("errors", []))
+            detail = codev or r.get("exception", "")
+            licence = "license" in detail.lower() or "licence" in detail.lower()
             return Check("engine start", FAIL, detail,
-                         "A licence error means no seat was free; a COM error at start usually means the working "
-                         "folder is not visible to CODE V (see 'folder location').")
+                         "No licence was available for this CODE V version: check the licence server and that it "
+                         "serves this version, or point COM at an install you are licensed for."
+                         if licence else
+                         "A COM error at start usually means the working folder is not visible to CODE V "
+                         "(see 'folder location').")
         return Check("engine start", PASS, f"CODE V {r['version']}, events {'on' if r['events_attached'] else 'off'}")
     finally:
         eng.shutdown()
