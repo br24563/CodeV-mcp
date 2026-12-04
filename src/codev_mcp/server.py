@@ -14,7 +14,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from codev_mcp import analyses, edits, plots, reference, snapshots
+from codev_mcp import analyses, edits, plots, reference, snapshots, sysdata
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine
 
@@ -31,6 +31,8 @@ read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
 Surface 0 is the object and the last surface is the image.
 
 To optimize, use `optimize` with structured constraints rather than raw AUT text.
+Read and change fields, wavelengths and the aperture with `get_system_data`, `set_fields`,
+`set_wavelengths` and `set_aperture`.
 To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
 `delete_surface` and `set_stop`, which confirm each change by reading it back,
 over raw commands. `list_variables` shows what optimization would vary.
@@ -236,6 +238,65 @@ def get_surface_table() -> dict[str, Any]:
     if sd.get("problems"):
         result["semi_diameter_unavailable"] = {str(k): v for k, v in sd["problems"].items()}
     return result
+
+
+# -- system data ----------------------------------------------------------------
+
+
+@mcp.tool(annotations=_read_only())
+def get_system_data() -> dict[str, Any]:
+    """Fields, wavelengths and aperture: everything set_fields, set_wavelengths and set_aperture change.
+
+    Fields with their type (angle, object_height, image_height,
+    real_image_height), x and y values, weights and vignetting factors;
+    wavelengths in nm with weights and the reference; the aperture with which
+    of EPD/FNO/NA/NAO is fixed and the current value of each; units, object
+    distance, and whether the system is afocal.
+    """
+    return sysdata.get_system_data(engine)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_fields(
+    y: list[float],
+    field_type: Literal["angle", "object_height", "image_height", "real_image_height"] = "angle",
+    x: list[float] | None = None,
+    weights: list[float] | None = None,
+    vignetting: Literal["recompute", "clear", "keep"] = "recompute",
+) -> dict[str, Any]:
+    """Replace all fields; confirmed by read-back.
+
+    `y` (and optionally `x`) give one value per field, up to 25, in degrees
+    for angle fields or lens units for heights. Vignetting factors are stored
+    per field number and do not follow a change of fields, so by default they
+    are recomputed from the apertures (SET VIG); 'clear' sets them to zero,
+    'keep' leaves them (only if you will set them yourself). Object heights
+    are refused when the object is at infinity.
+    """
+    return sysdata.set_fields(engine, field_type, y, x, weights, vignetting)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_wavelengths(
+    nm: list[float],
+    weights: list[int] | None = None,
+    reference: int | None = None,
+) -> dict[str, Any]:
+    """Replace all wavelengths (nm, up to 21, red to blue) with optional integer weights and the
+    reference wavelength number; confirmed by read-back. Solves may change with the reference.
+    """
+    return sysdata.set_wavelengths(engine, nm, weights, reference)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_aperture(kind: Literal["epd", "fno", "na", "nao"], value: float) -> dict[str, Any]:
+    """Fix the aperture by entrance pupil diameter, image f-number, image NA or object NA.
+
+    The chosen one is held fixed and the others follow as the lens changes.
+    Confirmed by read-back, with all four values before and after. Object NA
+    is refused when the object is at infinity.
+    """
+    return sysdata.set_aperture(engine, kind, value)
 
 
 # -- edits --------------------------------------------------------------------

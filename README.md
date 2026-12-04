@@ -88,6 +88,8 @@ them on every push. The live checks below drive a real CODE V.
   zoom, afocal, finite-object, mirror, aspheric and decentered systems, and
   checks the results make sense. `--sweep` runs the read-only tools on every
   sample lens in the install.
+- `sysdata_test` reads and changes fields, wavelengths and the aperture on
+  an infinite-object and a finite-object lens, including the refusals.
 - `optimize_test` runs `optimize` on the Cooke triplet and a zoom lens:
   constraints met, undo by snapshot, wavefront error function, and a
   constraint CODE V rejects (it is named, and the run is marked failed).
@@ -113,6 +115,10 @@ with at most a warning. The edit tools guard against this:
   `(VAR Ik)` database items go stale after a variable is frozen or coupled.
 - Making a glass variable replaces it with a fictitious glass model; the tool
   says so.
+- Vignetting factors are stored per field number and do not follow a change of
+  fields, so `set_fields` recomputes them (`SET VIG`) unless told otherwise.
+- Object-space settings on an object at infinity (object heights, object NA)
+  are accepted by CODE V but meaningless, so they are refused.
 
 ## Snapshots and plots
 
@@ -198,6 +204,8 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 | `open_lens` / `save_lens` | Restore or save a lens |
 | `get_system_summary` | Title, EFL, f-number, wavelengths, fields |
 | `get_surface_table` | Radius, thickness, glass, semi-diameter per surface |
+| `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed |
+| `set_fields` / `set_wavelengths` / `set_aperture` | Change them, confirmed by read-back; vignetting is recomputed when fields change |
 | `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
 | `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list variables, couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |

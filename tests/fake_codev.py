@@ -52,6 +52,17 @@ class FakeCodeV:
             {"rdy": FLAT, "thi": 0.0, "gla": "", "cir": None},
         ]
         self.stop = 1
+        # System data. Vignetting is kept per field number and, as in CODE V,
+        # does not follow a change of fields.
+        self.field_type = "ANG"
+        self.fx = [0.0, 0.0, 0.0]
+        self.fy = [0.0, 14.0, 20.0]
+        self.fw = [1.0, 1.0, 1.0]
+        self.vig = {"VUY": [0.0, -0.01, 0.16], "VLY": [0.0, 0.07, 0.24], "VUX": [0.0, 0.0, 0.0], "VLX": [0.0, 0.0, 0.0]}
+        self.wl = [656.3, 546.1, 486.1]
+        self.wtw = [1.0, 2.0, 1.0]
+        self.ref = 2
+        self.pupil = ("FNO", 4.5)
         self._last: Any = 0.0
         self._executing_until = 0.0
         self._async_output = ""
@@ -71,8 +82,91 @@ class FakeCodeV:
     def SurfaceCount(self) -> int:  # noqa: N802
         return len(self.surfaces)
 
-    FieldCount = 3
-    WavelengthCount = 3
+    @property
+    def FieldCount(self) -> int:  # noqa: N802
+        return len(self.fy)
+
+    @property
+    def WavelengthCount(self) -> int:  # noqa: N802
+        return len(self.wl)
+
+    PUPIL_FROM_FNO = 50.0  # fake EFL used to relate EPD, FNO and NA
+
+    def _pupil_values(self) -> dict:
+        kind, v = self.pupil
+        epd = {"EPD": v, "FNO": self.PUPIL_FROM_FNO / v if v else 0.0, "NA": self.PUPIL_FROM_FNO * 2 * v,
+               "NAO": 0.0}[kind]
+        fno = self.PUPIL_FROM_FNO / epd if epd else 0.0
+        return {"EPD": epd, "FNO": fno, "NA": 1 / (2 * fno) if fno else 0.0, "NAO": v if kind == "NAO" else 0.0}
+
+    def _system_item(self, e: str) -> Any:
+        prefixes = {"ANG": "AN", "OBJ": "OB", "IMG": "IM", "RIH": "RI"}
+        if e == "(TYP FLD)":
+            return self.field_type
+        if e == "(REF)":
+            return float(self.ref)
+        if e == "(DIM)":
+            return "M"
+        if m := re.fullmatch(r"\((EPD|FNO|NA|NAO)\)", e):
+            return self._pupil_values()[m.group(1)]
+        if m := re.fullmatch(r"\((X|Y)(AN|OB|IM|RI) F(\d+)\)", e):
+            k = int(m.group(3)) - 1
+            if m.group(2) == prefixes[self.field_type] and 0 <= k < len(self.fy):
+                return (self.fx if m.group(1) == "X" else self.fy)[k]
+            return None
+        if m := re.fullmatch(r"\((WTF) F(\d+)\)", e):
+            k = int(m.group(2)) - 1
+            return self.fw[k] if 0 <= k < len(self.fw) else None
+        if m := re.fullmatch(r"\((VUY|VLY|VUX|VLX) F(\d+)\)", e):
+            k = int(m.group(2)) - 1
+            values = self.vig[m.group(1)]
+            return values[k] if 0 <= k < len(values) else 0.0
+        if m := re.fullmatch(r"\((WL|WTW) W(\d+)\)", e):
+            k = int(m.group(2)) - 1
+            values = self.wl if m.group(1) == "WL" else self.wtw
+            return values[k] if 0 <= k < len(values) else None
+        return None
+
+    def _system_command(self, up: str) -> bool:
+        types = {"AN": "ANG", "OB": "OBJ", "IM": "IMG", "RI": "RIH"}
+        nums = lambda s: [float(v) for v in s.split()]  # noqa: E731
+        if m := re.fullmatch(r"(X|Y)(AN|OB|IM|RI) ([-\d. ]+)", up):
+            values = nums(m.group(3))
+            if m.group(1) == "Y":
+                if len(values) != len(self.fy) or types[m.group(2)] != self.field_type:
+                    self.fx = [0.0] * len(values)  # entering one sets the other to zero
+                    if len(values) != len(self.fy):
+                        self.fw = [1.0] * len(values)
+                self.fy = values
+            else:
+                self.fx = values
+            self.field_type = types[m.group(2)]
+            self._events.OnCodeVWarning("Warning: Field specifications have been changed - check your vignetting")
+            return True
+        if m := re.fullmatch(r"WTF ([-\d. ]+)", up):
+            self.fw = nums(m.group(1))
+            return True
+        if up == "SET VIG":
+            self.vig = {k: [0.05 * i for i in range(len(self.fy))] for k in self.vig}
+            return True
+        if m := re.fullmatch(r"(VUY|VLY|VUX|VLX) ([-\d. ]+)", up):
+            self.vig[m.group(1)] = nums(m.group(2))
+            return True
+        if m := re.fullmatch(r"WL ([\d. ]+)", up):
+            self.wl = nums(m.group(1))
+            self.wtw = [1.0] * len(self.wl)
+            self.ref = min(self.ref, len(self.wl))
+            return True
+        if m := re.fullmatch(r"WTW ([\d. ]+)", up):
+            self.wtw = nums(m.group(1))
+            return True
+        if m := re.fullmatch(r"REF (\d+)", up):
+            self.ref = int(m.group(1))
+            return True
+        if m := re.fullmatch(r"(EPD|FNO|NA|NAO) ([\d.]+)", up):
+            self.pupil = (m.group(1), float(m.group(2)))
+            return True
+        return False
     ZoomCount = 1
 
     @property
@@ -125,6 +219,8 @@ class FakeCodeV:
         elif e == "(STO)":
             value = float(self.stop)
         if value is None:
+            value = self._system_item(e)
+        if value is None:
             # CODE V reports the error as an event and hands back a stale value.
             self._events.OnCodeVError("Error: Invalid data")
             return self._last
@@ -149,6 +245,11 @@ class FakeCodeV:
             return "Command End:\r\n"
         if up.startswith("RES "):
             return "Command End:\r\n"
+        if self._system_command(up):
+            return "Command End:\r\n"
+        if up == "LIS" and "LIS" not in self.outputs:
+            kind, v = self.pupil
+            return f"     Fake test lens\r\n\r\nSPECIFICATION DATA\r\n   {kind:<6}{v:>12.5f}\r\n   DIM             MM\r\n"
         if up.startswith("WARN"):
             self._events.OnCodeVWarning("Warning: something to note")
             return "Command End:\r\n"

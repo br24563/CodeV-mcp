@@ -55,7 +55,9 @@ Covers a designer's main workflow without raw commands.
   from CODE V's database (AUT.ERF), with per-cycle history, variables before
   and after, and each constraint's achieved value. Constraints CODE V rejects
   are named rather than silently dropped.
-- System data: fields, wavelengths, aperture.
+- [x] System data (`get_system_data`, `set_fields`, `set_wavelengths`,
+  `set_aperture`), confirmed by read-back, with vignetting recomputed when
+  fields change and object-space settings refused for an object at infinity.
 - Aspheres and zoom.
 - Tolerancing: sensitivities, Monte Carlo, compensators.
 - Interactive mode: attach to the user's open CODE V GUI (CODE V supports this

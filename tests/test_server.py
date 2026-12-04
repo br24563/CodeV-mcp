@@ -10,11 +10,12 @@ READ_ONLY = {
     "session_status", "evaluate", "get_system_summary", "get_surface_table", "list_variables",
     "get_rms_spot", "get_wavefront_error", "get_field_aberrations", "get_mtf", "reference_status",
     "search_manual", "read_manual_page", "lookup_glass", "search_glass", "list_snapshots",
-    "poll_long_command", "get_optimization_result",
+    "poll_long_command", "get_optimization_result", "get_system_data",
 }
 DESTRUCTIVE = {
     "run_command", "open_lens", "save_lens", "stop_session", "set_surface", "set_variables",
     "delete_surface", "set_stop", "restore_snapshot", "delete_snapshot", "start_long_command", "optimize",
+    "set_fields", "set_wavelengths", "set_aperture",
 }
 
 
@@ -25,7 +26,7 @@ def tools():
 
 
 def test_tool_count(tools):
-    assert len(tools) == 34
+    assert len(tools) == 38
 
 
 def test_every_tool_is_annotated(tools):
