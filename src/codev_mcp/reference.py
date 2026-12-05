@@ -7,17 +7,20 @@ from the user's own CODE V install; until then every function returns a typed
 
 from __future__ import annotations
 
+import functools
 import json
-import os
 import re
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
+from codev_mcp import settings
 from codev_mcp.paths import LEGACY_DATA_DIR, data_dir
 
 SCHEMA_VERSION = 1
-BUILD_HINT = "Run `codev-mcp-build-data` to build it from your CODE V install."
+BUILD_HINT = ("Build it from your CODE V install with the `build_reference_data` tool "
+              "(or `codev-mcp-build-data` in a terminal); it takes a few minutes and no licence.")
 
 
 def build_path() -> Path:
@@ -29,21 +32,21 @@ def db_path() -> Path:
     """The database to read: the current location, else one built before the move."""
     current = build_path()
     legacy = LEGACY_DATA_DIR / "reference.db"
-    if not current.is_file() and not os.environ.get("CODEV_MCP_DATA") and legacy.is_file():
+    if not current.is_file() and not settings.env("CODEV_MCP_DATA") and legacy.is_file():
         return legacy
     return current
 
 
 def find_install_dir(progid: str | None = None) -> Path | None:
     """Locate CODE V from CODEV_DIR, else from where the COM server is registered."""
-    env = os.environ.get("CODEV_DIR")
-    if env:
-        return Path(env)
+    configured = settings.codev_dir()
+    if configured:
+        return configured
     try:
         import winreg
     except ImportError:
         return None
-    progid = progid or os.environ.get("CODEV_PROGID") or "CodeV.Application"
+    progid = progid or settings.progid()
     views = (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY)
     hives = (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE)  # per-user wins, as in COM
 
@@ -69,13 +72,39 @@ def find_install_dir(progid: str | None = None) -> Path | None:
     return None
 
 
+_opened = threading.local()
+
+
 def _connect() -> sqlite3.Connection | None:
+    """A read-only connection, closed when the public function that opened it returns.
+
+    ``with con:`` only ends a transaction; it does not close. An open
+    connection on Windows stops a rebuild from replacing the file, so every
+    public function that connects is wrapped in :func:`_closes_connections`.
+    """
     path = db_path()
     if not path.is_file():
         return None
     con = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
+    opened = getattr(_opened, "cons", None)
+    if opened is not None:
+        opened.append(con)
     return con
+
+
+def _closes_connections(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        outer = getattr(_opened, "cons", None)
+        _opened.cons = []
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            for con in _opened.cons:
+                con.close()
+            _opened.cons = outer
+    return wrapper
 
 
 def _unavailable(what: str) -> dict:
@@ -86,6 +115,7 @@ def _has_table(con: sqlite3.Connection, name: str) -> bool:
     return bool(con.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone())
 
 
+@_closes_connections
 def status() -> dict:
     con = _connect()
     if con is None:
@@ -116,6 +146,7 @@ def _fts_query(query: str, joiner: str) -> str:
     return joiner.join(f'"{t}"' for t in terms)
 
 
+@_closes_connections
 def search_manual(query: str, section: str | None = None, limit: int = 8) -> dict:
     con = _connect()
     if con is None or not _has_table(con, "pages"):
@@ -152,6 +183,7 @@ def search_manual(query: str, section: str | None = None, limit: int = 8) -> dic
     }
 
 
+@_closes_connections
 def read_manual_page(page_id: int, offset: int = 0, max_chars: int = 6000) -> dict:
     con = _connect()
     if con is None or not _has_table(con, "pages"):
@@ -208,6 +240,7 @@ def _glass_row(row: sqlite3.Row, full: bool, avail: dict[str, str]) -> dict:
     return out
 
 
+@_closes_connections
 def lookup_glass(name: str, catalog: str | None = None) -> dict:
     con = _connect()
     if con is None or not _has_table(con, "glasses"):
@@ -244,6 +277,7 @@ def lookup_glass(name: str, catalog: str | None = None) -> dict:
     }
 
 
+@_closes_connections
 def search_glass(
     nd: float, vd: float, nd_tolerance: float, vd_tolerance: float,
     catalogs: list[str] | None, limit: int, include_discontinued: bool = False,

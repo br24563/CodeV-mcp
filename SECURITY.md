@@ -1,0 +1,92 @@
+# Security and privacy
+
+codev-mcp is a local MCP server. It runs on your Windows machine, drives your
+own CODE V install over COM, and lets Claude use CODE V through tools. This
+page covers what those tools can change, what Claude asks you before it acts,
+how the CODE V licence is used, and what leaves your machine.
+
+codev-mcp is not made, endorsed or supported by Synopsys. CODE V is a
+trademark of Synopsys, Inc.
+
+## What the agent can change
+
+| Area | Tools | Notes |
+| --- | --- | --- |
+| The lens in the CODE V session | `set_surface`, `set_variables`, `insert_surface`, `delete_surface`, `set_stop`, `set_fields`, `set_wavelengths`, `set_aperture`, `set_tolerances`, `delete_tolerances`, `optimize`, `open_lens`, `restore_snapshot` | Each typed edit is read back from CODE V, and an edit that did not stick is reported as a failure. `optimize` and `start_long_command` take a snapshot first, so you can undo them. |
+| Any CODE V command | `run_command`, `start_long_command`, `stop_long_command` | These run CODE V command-line text as given. CODE V commands can read and write files and run macros, so these tools can do anything CODE V can do on your account. |
+| Files on disk | `save_lens` (writes a `.len` file to any path you can write, overwriting it), `save_snapshot`, `delete_snapshot`, `plot`, `build_reference_data` (rebuilds `reference.db`) | Apart from `save_lens`, these write only in the data folder (`%USERPROFILE%\codev-mcp` by default). |
+| Tolerancing runs | `monte_carlo`, `get_monte_carlo_result` | These run on a copy of the lens. The lens, its variables and its tolerances come back unchanged. |
+| The CODE V session | `start_session`, `stop_session`, `attach_to_window`, `detach_from_window` | Attaching drives a CODE V window you have open, on its current lens. You see every change in that window. Detaching leaves the window open. |
+
+The rest of the tools (`evaluate`, the analyses, `tolerance_analysis`, the
+manual and glass lookups, `list_*`, `get_*`, `session_status`, `diagnose`) only read. They are
+marked read-only in their MCP annotations. The tools that can overwrite or
+discard work are marked destructive.
+
+The server has no network code. It does not open connections, send telemetry
+or update itself. CODE V itself contacts your licence server, as it always
+does.
+
+## What is asked first
+
+Claude asks you before it runs any of these tools:
+
+- `run_command`
+- `start_long_command`
+- `save_lens`
+- `restore_snapshot`
+- `delete_snapshot`
+
+These are the ones that can run arbitrary commands, overwrite files or discard
+work without a typed read-back.
+
+How the asking happens depends on how you installed codev-mcp:
+
+- **Claude Code plugin:** the plugin's ask hook asks before these tools. Your
+  own permission rules still apply on top of it. The README says how to turn
+  the hook off.
+- **Claude Desktop extension:** Claude Desktop's own tool approval applies to
+  every tool, guided by the tools' annotations.
+- **A hand-written MCP config:** nothing is asked unless you add rules. The
+  `.claude/settings.json` in this repository is an example for Claude Code.
+
+## The CODE V licence
+
+- In a **background session**, the server starts its own hidden CODE V. It
+  takes one licence seat from the first tool call that needs CODE V until any
+  of these happens:
+  - `stop_session` is called;
+  - the client disconnects;
+  - 20 minutes pass without a tool call (the idle timeout setting; 0 turns it
+    off).
+- Before an idle stop, the server snapshots the lens. The next tool call
+  starts CODE V again and restores it.
+- An **attached window** uses that window's own licence. The server takes no
+  extra seat, and the idle timeout does not apply.
+- If CODE V fails to start, the server ends the CODE V processes it created,
+  so they do not hold a seat.
+- `diagnose` reports background CODE V processes that may be left over.
+
+## What leaves your machine
+
+Only what Claude sees. Tool results go to Claude as part of the conversation,
+and are handled under your agreement with Anthropic like anything else you
+send it. That includes:
+
+- lens data: surfaces, glasses, system data and analysis results;
+- plot images;
+- CODE V's listing output;
+- text of manual pages that `read_manual_page` returns;
+- file paths you or Claude pass to the tools.
+
+Nothing else is sent anywhere. The reference data (the indexed CODE V help
+and glass catalogs) is built from your own install. It stays in the data
+folder and is never uploaded or shipped with codev-mcp. The same goes for
+snapshots and plots.
+
+## Reporting a vulnerability
+
+Please report security issues privately through GitHub's private vulnerability
+reporting: the repository's **Security** tab, then **Report a vulnerability**.
+Do not open a public issue. Expect a reply within a week. This is a
+single-maintainer project, so fixes are best effort.

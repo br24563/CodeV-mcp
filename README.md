@@ -1,5 +1,7 @@
 # codev-mcp
 
+<!-- mcp-name: io.github.br24563/codev-mcp -->
+
 Experimental MCP server that lets a coding agent drive CODE V through its COM
 API. Code only: it uses your own licensed CODE V install at runtime and ships
 no vendor data.
@@ -7,6 +9,9 @@ no vendor data.
 For what an agent does with it, see [the first trial](demos/cooke1-trial.md):
 ten prompts on the Cooke triplet sample, from glass lookups to an optimization
 and a four-glass substitution study, and what the trial changed in the tools.
+
+What the agent can change, what Claude asks first, how the licence is used
+and what leaves your machine: [SECURITY.md](SECURITY.md).
 
 ## Requirements
 

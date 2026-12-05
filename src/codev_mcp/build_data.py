@@ -2,6 +2,9 @@
 
     codev-mcp-build-data            # or: python -m codev_mcp.build_data
 
+or, from inside Claude, the ``build_reference_data`` tool, which runs the same
+build in a background thread (:data:`background`).
+
 Indexes the HTML help for full-text search and loads the glass catalogs into
 one SQLite file. Nothing vendor-derived ships with this package; the database
 is written under ~/codev-mcp (see paths.py) and stays on your machine. No CODE V session
@@ -16,6 +19,7 @@ import math
 import re
 import sqlite3
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -249,7 +253,9 @@ def build_availability(con: sqlite3.Connection) -> dict:
     return {"codes": len(pairs)}
 
 
-def build(install_dir: Path, out: Path) -> dict:
+def build(install_dir: Path, out: Path, on_phase=None) -> dict:
+    """Build the database at ``out``; ``on_phase(name)`` is told as each part starts."""
+    phase = on_phase or (lambda name: None)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
@@ -258,8 +264,11 @@ def build(install_dir: Path, out: Path) -> dict:
     try:
         con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
         help_dir, glass_dir = install_dir / "help", install_dir / "glass"
+        phase("manual")
         report["manual"] = build_manual(con, help_dir) if help_dir.is_dir() else "help folder not found; skipped"
+        phase("glass")
         report["glass"] = build_glass(con, glass_dir) if glass_dir.is_dir() else "glass folder not found; skipped"
+        phase("availability")
         report["availability"] = build_availability(con)
         meta = {
             "schema": str(SCHEMA_VERSION),
@@ -271,8 +280,77 @@ def build(install_dir: Path, out: Path) -> dict:
         con.commit()
     finally:
         con.close()
-    tmp.replace(out)
+    _replace(tmp, out)
     return report
+
+
+def _replace(tmp: Path, out: Path, tries: int = 20) -> None:
+    """Move the new database into place; a reader holding it open on Windows makes this fail briefly."""
+    for i in range(tries):
+        try:
+            tmp.replace(out)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.25)
+
+
+class BackgroundBuild:
+    """One build at a time in a background thread, for the ``build_reference_data`` tool.
+
+    The build reads only the user's own help and glass files: no CODE V session,
+    no licence seat. It takes a few minutes, so the tool starts it and returns,
+    and later calls (or ``reference_status``) report its progress.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._state: dict = {"state": "not started"}
+        self._t0 = 0.0
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, install_dir: Path, out: Path) -> dict:
+        with self._lock:
+            if self.running:
+                return {**self.status(), "started": False, "note": "A build is already running."}
+            self._t0 = time.monotonic()
+            self._state = {"state": "running", "phase": "starting", "install_dir": str(install_dir),
+                           "database": str(out), "started_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            self._thread = threading.Thread(target=self._run, args=(install_dir, out),
+                                            name="codev-mcp-reference-build", daemon=True)
+            self._thread.start()
+        return {**self.status(), "started": True}
+
+    def _run(self, install_dir: Path, out: Path) -> None:
+        def on_phase(name: str) -> None:
+            self._state["phase"] = name
+
+        try:
+            report = build(install_dir, out, on_phase)
+            self._state = {**self._state, "state": "done", "report": report}
+        except Exception as exc:  # reported to the caller, never raised in the thread
+            self._state = {**self._state, "state": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        self._state.pop("phase", None)
+        self._state["seconds"] = round(time.monotonic() - self._t0, 1)
+
+    def status(self) -> dict:
+        out = dict(self._state)
+        if out["state"] == "running":
+            out["seconds"] = round(time.monotonic() - self._t0, 1)
+        return out
+
+    def wait(self, seconds: float) -> None:
+        thread = self._thread
+        if thread is not None and seconds > 0:
+            thread.join(seconds)
+
+
+background = BackgroundBuild()
 
 
 def main() -> int:

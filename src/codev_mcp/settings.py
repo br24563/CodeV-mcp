@@ -1,0 +1,100 @@
+"""The server's settings, all read from environment variables.
+
+Every channel (the plugin, the Desktop Extension, a hand-written MCP config)
+passes the same three user settings:
+
+- ``CODEV_IDLE_MINUTES``  idle timeout before CODE V is stopped (default 20, 0 = off)
+- ``CODEV_MCP_DATA``      data folder (default ``%USERPROFILE%\\codev-mcp``)
+- ``CODEV_DIR``           CODE V install folder, used only to build the reference data
+
+and two advanced ones, ``CODEV_PROGID`` and ``CODEV_START_DIR``.
+
+An extension manifest passes an empty string, or sometimes the unexpanded
+``${user_config.x}`` placeholder, for an option the user left blank. Both mean
+"use the default", so read settings through :func:`env`, never ``os.environ``.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+DEFAULT_IDLE_MINUTES = 20.0
+DEFAULT_PROGID = "CodeV.Application"
+
+
+def env(name: str) -> str | None:
+    """The setting's value, or None when it is unset, blank or an unexpanded placeholder."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    value = raw.strip().strip('"').strip()
+    if not value or (value.startswith("${") and value.endswith("}")):
+        return None
+    return value
+
+
+def idle_minutes() -> tuple[float, str | None]:
+    """(minutes, warning): CODEV_IDLE_MINUTES, 0 or less meaning off; a bad value gives the default."""
+    raw = env("CODEV_IDLE_MINUTES")
+    if raw is None:
+        return DEFAULT_IDLE_MINUTES, None
+    try:
+        return float(raw), None
+    except ValueError:
+        return DEFAULT_IDLE_MINUTES, (f"CODEV_IDLE_MINUTES={raw!r} is not a number; "
+                                      f"using {DEFAULT_IDLE_MINUTES:g} minutes")
+
+
+def progid() -> str:
+    return env("CODEV_PROGID") or DEFAULT_PROGID
+
+
+def data_dir() -> Path:
+    value = env("CODEV_MCP_DATA")
+    return Path(value).expanduser() if value else Path.home() / "codev-mcp"
+
+
+def start_dir() -> Path:
+    value = env("CODEV_START_DIR")
+    return Path(value).expanduser() if value else data_dir() / "work"
+
+
+def codev_dir() -> Path | None:
+    value = env("CODEV_DIR")
+    return Path(value).expanduser() if value else None
+
+
+def under_appdata(path: Path) -> bool:
+    """True if the path is under %LOCALAPPDATA% or %APPDATA%.
+
+    Inside a packaged (MSIX) app such as the Claude desktop app, folders
+    created there are redirected into the app's private store, where CODE V,
+    which COM starts outside the package, cannot see them.
+    """
+    for var in ("LOCALAPPDATA", "APPDATA"):
+        root = os.environ.get(var)
+        if not root:
+            continue
+        try:
+            path.resolve().relative_to(Path(root).resolve())
+            return True
+        except (ValueError, OSError):
+            pass
+    return False
+
+
+def warnings() -> list[str]:
+    """Problems with the current settings that a user should fix."""
+    out = []
+    _, idle_warning = idle_minutes()
+    if idle_warning:
+        out.append(idle_warning)
+    for name, path in (("data folder", data_dir()), ("starting directory", start_dir())):
+        if under_appdata(path):
+            out.append(f"The {name} {path} is under %LOCALAPPDATA% or %APPDATA%. Inside the Claude desktop app "
+                       "Windows redirects it where CODE V cannot see it; choose a folder elsewhere.")
+    folder = codev_dir()
+    if folder is not None and not folder.is_dir():
+        out.append(f"The CODE V install folder {folder} does not exist; the reference build will fail.")
+    return out

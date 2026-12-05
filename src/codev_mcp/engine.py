@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from codev_mcp import procs  # noqa: E402
+from codev_mcp import procs, settings  # noqa: E402
 from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F401
 
 DEFAULT_PROGID = "CodeV.Application"
@@ -94,16 +94,12 @@ def _clip(text: Any) -> tuple[str, bool]:
     return text[:MAX_OUTPUT_CHARS], True
 
 
-DEFAULT_IDLE_MINUTES = 20.0
+DEFAULT_IDLE_MINUTES = settings.DEFAULT_IDLE_MINUTES
 
 
 def _idle_seconds_from_env() -> float | None:
     """CODEV_IDLE_MINUTES (default 20); 0 or less turns the timeout off."""
-    raw = os.environ.get("CODEV_IDLE_MINUTES")
-    try:
-        minutes = float(raw) if raw not in (None, "") else DEFAULT_IDLE_MINUTES
-    except ValueError:
-        minutes = DEFAULT_IDLE_MINUTES
+    minutes, _ = settings.idle_minutes()
     return minutes * 60.0 if minutes > 0 else None
 
 
@@ -127,8 +123,8 @@ class CodeVEngine:
         self.mode = "background"
         self.attached_window: dict | None = None
         self._sink: Any = None
-        self.progid = progid or os.environ.get("CODEV_PROGID") or DEFAULT_PROGID
-        self.start_dir = start_dir or os.environ.get("CODEV_START_DIR") or default_start_dir()
+        self.progid = progid or settings.env("CODEV_PROGID") or DEFAULT_PROGID
+        self.start_dir = start_dir or str(settings.start_dir())
         self._cv: Any = None
         self._events_attached = False
         self._last_output: str | None = None  # see command_output()

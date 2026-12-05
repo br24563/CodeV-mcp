@@ -7,6 +7,8 @@ the engine launches it (and takes a licence seat); ``stop_session`` releases it.
 from __future__ import annotations
 
 import os
+from dataclasses import asdict
+from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -14,7 +16,8 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from codev_mcp import analyses, edits, montecarlo, plots, reference, snapshots, sysdata, toldata
+from codev_mcp import (analyses, build_data, doctor, edits, montecarlo, plots, reference, settings, snapshots,
+                       sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine
@@ -56,6 +59,10 @@ To work in the user's own CODE V window (they see every step), call `attach_to_w
 CODE V is stopped after a period without tool calls to free the licence seat
 (see `session_status`); the next call restarts it and restores the lens. If a
 result carries `session_notice`, read it.
+
+If something does not work (CODE V will not start, files go missing), call
+`diagnose`. If `search_manual` or `lookup_glass` say the reference data is not
+built, `build_reference_data` builds it in a few minutes without a licence.
 
 Use `run_command` for anything that finishes in seconds. Use
 `start_long_command` then `poll_long_command` for optimization (AUT),
@@ -101,6 +108,7 @@ def session_status() -> dict[str, Any]:
     first and restored automatically by the next tool call, whose result then
     carries a `session_notice`.
     """
+    codev_dir = settings.codev_dir()
     return {
         "ok": True,
         "mode": engine.mode,
@@ -109,6 +117,13 @@ def session_status() -> dict[str, Any]:
         "progid": engine.progid,
         "starting_directory": engine.start_dir,
         **engine.idle_status(),
+        "settings": {
+            "idle_timeout_minutes": settings.idle_minutes()[0],
+            "data_folder": str(settings.data_dir()),
+            "codev_install_folder": str(codev_dir) if codev_dir else None,
+            "codev_install_folder_source": "setting" if codev_dir else "COM registration",
+        },
+        "warnings": settings.warnings(),
     }
 
 
@@ -553,8 +568,71 @@ def plot(
 
 @mcp.tool(annotations=_read_only())
 def reference_status() -> dict[str, Any]:
-    """Whether the local manual and glass reference data is built, and what it holds."""
-    return reference.status()
+    """Whether the local manual and glass reference data is built, and what it holds.
+
+    While or after `build_reference_data` runs in this server, `build` reports it.
+    """
+    out = reference.status()
+    if build_data.background.status()["state"] != "not started":
+        out["build"] = build_data.background.status()
+    return out
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
+def build_reference_data(codev_dir: str | None = None, rebuild: bool = False,
+                         wait_seconds: float = 0) -> dict[str, Any]:
+    """Build the local manual and glass reference data from the user's CODE V install.
+
+    Indexes the CODE V help for `search_manual` and loads the glass catalogs for
+    `lookup_glass` and `search_glass`. Uses no CODE V session and no licence
+    seat; the data stays on this machine. It takes a few minutes, so this
+    starts the build in the background and returns: call again (or
+    `reference_status`) to follow it, optionally with `wait_seconds` (up to
+    60) to wait for it to finish. Does nothing if the data is already built,
+    unless `rebuild` is true (after a CODE V update, for instance).
+
+    `codev_dir` is the CODE V install folder; by default it comes from the
+    CODE V install folder setting, else from CODE V's COM registration.
+    """
+    bg = build_data.background
+    if bg.running:
+        bg.wait(min(max(wait_seconds, 0), 60))
+        return {"ok": True, **bg.status(), "started": False}
+    current = reference.status()
+    if current.get("built") and not rebuild and bg.status()["state"] != "failed":
+        return {"ok": True, "state": "already built", "started": False,
+                "built_at": current.get("built_at"), "database": current.get("database"),
+                "note": "Pass rebuild=true to build it again."}
+    install = Path(codev_dir).expanduser() if codev_dir else reference.find_install_dir()
+    if install is None or not install.is_dir():
+        return {"ok": False, "started": False,
+                "error": (f"CODE V install folder {install} not found. " if install else
+                          "Could not find the CODE V install folder from CODE V's COM registration. ")
+                + "Pass codev_dir, or set the CODE V install folder setting (CODEV_DIR)."}
+    started = bg.start(install, reference.build_path())
+    bg.wait(min(max(wait_seconds, 0), 60))
+    out = {"ok": True, **bg.status(), "started": started.get("started", False)}
+    if out["state"] == "failed":
+        out["ok"] = False
+    return out
+
+
+@mcp.tool(annotations=_read_only())
+def diagnose() -> dict[str, Any]:
+    """Check this codev-mcp install and say how to fix what is wrong. Never starts CODE V.
+
+    Checks Python and packages, which CODE V install the COM registration
+    points at (and stale registrations), whether this process's AppData is
+    redirected (as inside the Claude desktop app) and the folders are visible to
+    CODE V, the reference data, leftover background CODE V processes, and the
+    settings. Each check is PASS, INFO, WARN or FAIL, with a remedy for the
+    last two. To check that CODE V itself starts and a licence is available,
+    call `start_session`.
+    """
+    checks = [asdict(c) for c in doctor.run(engine=False)]
+    failed = [c["name"] for c in checks if c["status"] == "FAIL"]
+    warned = [c["name"] for c in checks if c["status"] == "WARN"]
+    return {"ok": not failed, "failed": failed, "warned": warned, "checks": checks}
 
 
 @mcp.tool(annotations=_read_only())

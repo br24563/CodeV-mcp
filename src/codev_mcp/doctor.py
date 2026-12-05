@@ -20,6 +20,8 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from codev_mcp import settings
+
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 PROGID_DEFAULT = "CodeV.Application"
 
@@ -171,7 +173,7 @@ def _under(path: Path, root: str | None) -> bool:
 def check_folders() -> list[Check]:
     from codev_mcp import paths
 
-    start = Path(os.environ.get("CODEV_START_DIR") or paths.default_start_dir())
+    start = settings.start_dir()
     data = paths.data_dir()
     checks = []
     pkg = appdata_redirected()
@@ -202,7 +204,8 @@ def check_reference() -> Check:
     st = reference.status()
     if not st.get("built"):
         return Check("reference data", WARN, f"not built ({st['database']})",
-                     "Run codev-mcp-build-data; until then manual search and glass lookup are unavailable.")
+                     "Use the build_reference_data tool or run codev-mcp-build-data; until then manual search and "
+                     "glass lookup are unavailable.")
     return Check("reference data", PASS,
                  f"{st.get('manual_pages', 0)} manual pages, {st.get('glasses', 0)} glasses; built {st.get('built_at')} "
                  f"from {st.get('install_dir')} ({st['database']})")
@@ -236,9 +239,13 @@ def check_settings() -> Check:
     from codev_mcp.engine import _idle_seconds_from_env
 
     idle = _idle_seconds_from_env()
-    progid = os.environ.get("CODEV_PROGID") or PROGID_DEFAULT
-    return Check("settings", INFO, f"progid {progid}; idle timeout "
-                 + (f"{idle / 60:g} min" if idle else "off"))
+    progid = settings.env("CODEV_PROGID") or PROGID_DEFAULT
+    detail = f"progid {progid}; idle timeout " + (f"{idle / 60:g} min" if idle else "off")
+    problems = settings.warnings()
+    if problems:
+        return Check("settings", WARN, detail + "; " + " ".join(problems),
+                     "Change the setting in the extension or plugin settings, or the environment variable.")
+    return Check("settings", INFO, detail)
 
 
 def check_engine() -> Check:
@@ -270,7 +277,7 @@ def check_engine() -> Check:
 def run(engine: bool = False) -> list[Check]:
     checks = [check_python(), check_platform(), *check_packages()]
     if sys.platform == "win32":
-        progid = os.environ.get("CODEV_PROGID") or PROGID_DEFAULT
+        progid = settings.env("CODEV_PROGID") or PROGID_DEFAULT
         checks += [*check_com(progid), check_installs(), *check_folders(), check_reference(),
                    check_processes(), check_settings()]
         if engine:

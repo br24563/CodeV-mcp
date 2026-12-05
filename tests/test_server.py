@@ -11,7 +11,7 @@ READ_ONLY = {
     "get_rms_spot", "get_wavefront_error", "get_field_aberrations", "get_mtf", "reference_status",
     "search_manual", "read_manual_page", "lookup_glass", "search_glass", "list_snapshots",
     "poll_long_command", "get_optimization_result", "get_system_data", "tolerance_analysis",
-    "list_tolerances",
+    "list_tolerances", "diagnose",
 }
 DESTRUCTIVE = {
     "run_command", "open_lens", "save_lens", "stop_session", "set_surface", "set_variables",
@@ -27,7 +27,7 @@ def tools():
 
 
 def test_tool_count(tools):
-    assert len(tools) == 46
+    assert len(tools) == 48
 
 
 def test_every_tool_is_annotated(tools):

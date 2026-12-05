@@ -19,14 +19,15 @@ import os
 import tempfile
 from pathlib import Path
 
+from codev_mcp import settings
+
 
 def data_dir() -> Path:
-    env = os.environ.get("CODEV_MCP_DATA")
-    return Path(env) if env else Path.home() / "codev-mcp"
+    return settings.data_dir()
 
 
 def default_start_dir() -> str:
-    return str(data_dir() / "work")
+    return str(settings.data_dir() / "work")
 
 
 # Earlier defaults, read once for migration or as a fallback.
