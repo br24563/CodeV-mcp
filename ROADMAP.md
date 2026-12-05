@@ -3,10 +3,12 @@
 The long-term goal is for this to become an official Claude connector for
 CODE V. Two facts shape the plan:
 
-- **"Official" needs Synopsys.** CODE V is a Synopsys trademark, and an
+- **"Official" needs Keysight.** Keysight Technologies has owned CODE V
+  since buying Synopsys's Optical Solutions Group in October 2025, and an
   official connector would normally be published or endorsed by the vendor.
-  Reviewers also cannot test it without a CODE V licence. The realistic path
-  is a project good enough that Synopsys wants to adopt or sponsor it.
+  Reviewers also cannot test it without a CODE V licence, and Keysight's EULA
+  bars third parties from using a customer's (section 4.6). The realistic
+  path is a project good enough that Keysight wants to adopt or sponsor it.
 - **It ships as a local extension, not a remote connector.** The server drives
   CODE V over COM on the user's Windows machine, so it is distributed as a
   Claude Desktop Extension (`.mcpb`), a Claude Code plugin, and a listing in
@@ -92,19 +94,24 @@ decisions in [docs/adr/](docs/adr/). Order:
   cannot ship permission rules.
 - [x] Publish 0.1.0 to PyPI (the Phase 1 item), with an `mcp-name` line in
   the README for the Registry's ownership check.
-- [ ] MCP Registry listing as `io.github.br24563/codev-mcp`, published from
+- [x] MCP Registry listing as `io.github.br24563/codev-mcp`, published from
   the release workflow.
 - [x] Claude Code plugin `codev-mcp` (server key `codev`), with this
   repository as its marketplace: server through a pinned `uvx`, the skills,
   and a `PreToolUse` ask hook in place of the ask rules
   ([ADR 0001](docs/adr/0001-plugin-asks-through-a-hook.md)). Its one
   prerequisite is `uv`. pywin32 works when uv installs it.
-- [ ] Desktop Extension (`.mcpb`, `server.type: "uv"`), Windows-only,
+- [x] Desktop Extension (`.mcpb`, `server.type: "uv"`), Windows-only,
   attached to each GitHub release and added to the Registry listing, not
   submitted to the directory
   ([ADR 0002](docs/adr/0002-desktop-extension-outside-the-directory.md)).
-  It relies on Claude Desktop's own tool approval. A PyInstaller binary is
-  the fallback if pywin32 does not work when installed by `uv`.
+  It relies on Claude Desktop's own tool approval. Built by
+  `scripts/build_mcpb.py`; it pins the PyPI release, so Desktop runs the
+  published package. (pywin32 works under uv, so no PyInstaller fallback.)
+  Checked in Claude Desktop: manifest 0.4 and the uv runtime are accepted,
+  settings arrive. Desktop asks before a tool's first use and remembers the
+  answer across reinstalls; it ignores `requiresUserInteraction`, so unlike
+  the plugin it does not ask before every risky call.
 - [x] Settings in every channel: idle timeout, data folder, and an optional
   CODE V install folder for the reference build
   ([ADR 0003](docs/adr/0003-no-codev-path-setting.md)).
@@ -119,7 +126,7 @@ decisions in [docs/adr/](docs/adr/). Order:
   and how to report a vulnerability.
 - [ ] README rewritten as the documentation page, around the channels.
 - [ ] Name "codev-mcp for CODE V", marked unofficial and not affiliated with
-  Synopsys in every listing. A short video is optional.
+  Keysight or Synopsys in every listing. A short video is optional.
 
 **Done when** a Windows account with CODE V and no Python installs
 codev-mcp from the plugin marketplace and from the `.mcpb`, runs a design
@@ -127,17 +134,26 @@ review with no terminal step, and the Registry listing is live.
 
 ## Phase 4: toward official status
 
-- Confirm that CODE V's licence terms allow third-party automation over COM.
-- Approach Synopsys with demo results, the safety design (read-back,
+- Get Keysight's position on its EULA (May 2025, doc 5991-3402): written
+  consent under section 5.2, which bars integrating or combining the
+  Software with third-party software without it; and whether section 4.4,
+  which bars using the Software (defined to include its documentation and
+  data) as prompt-based input to a generative AI program, covers
+  `search_manual`, `read_manual_page` and the glass lookups. Ask about the
+  name "codev-mcp" at the same time.
+- Approach Keysight with demo results, the safety design (read-back,
   snapshots, ask rules, licence handling) and early users: adoption,
   co-maintenance, sponsorship, or a reference for their own connector.
-- With Synopsys involved, submit the plugin to Anthropic's directory (which
+- With Keysight involved, submit the plugin to Anthropic's directory (which
   no longer accepts `.mcpb` extensions), with a test licence for reviewers:
   its policy expects reviewers to test every tool.
 - Support channel, a table of supported CODE V versions, a release cadence.
 
 ## Risks
 
-- Synopsys's terms on automation and third-party tools: the largest unknown.
+- Keysight's EULA: sections 5.2 (integration with third-party software) and
+  4.4 (prompt input to generative AI) read literally against this project.
+  The largest unknown. A site's separate signed agreement, or an older
+  Synopsys-era contract, may override it.
 - Most testing needs a CODE V licence, so CI covers only the unit layer.
 - Windows-only, single maintainer.

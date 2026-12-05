@@ -81,6 +81,19 @@ def _changes(destructive: bool, idempotent: bool) -> ToolAnnotations:
                            idempotent_hint=idempotent, open_world_hint=False)
 
 
+def _ask_meta() -> dict[str, Any] | None:
+    """Tool metadata for the tools a user is asked about before they run.
+
+    With CODEV_REQUIRE_APPROVAL set (the Desktop Extension sets it), these
+    tools carry `anthropic/requiresUserInteraction`, which asks the client to
+    get the user's approval before every call. The Claude Code plugin asks
+    through its own hook instead, so it leaves this off.
+    """
+    return {"anthropic/requiresUserInteraction": True} if settings.require_approval() else None
+
+
+ASK_TOOLS = ("run_command", "start_long_command", "save_lens", "restore_snapshot", "delete_snapshot")
+
 mcp = MCPServer("codev", instructions=INSTRUCTIONS)
 engine = CodeVEngine()
 
@@ -171,7 +184,7 @@ def detach_from_window() -> dict[str, Any]:
 # -- commands and values ----------------------------------------------------
 
 
-@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False), meta=_ask_meta())
 def run_command(command: str, timeout_s: float = 120.0) -> dict[str, Any]:
     """Run CODE V command-line text and return its listing output.
 
@@ -207,7 +220,7 @@ def open_lens(path: str) -> dict[str, Any]:
     return result
 
 
-@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True), meta=_ask_meta())
 def save_lens(path: str) -> dict[str, Any]:
     """Save the current lens to `path` (a .len file), overwriting any file already there.
 
@@ -438,7 +451,7 @@ def save_snapshot(label: str | None = None, note: str | None = None, overwrite: 
     return snapshots.save_snapshot(engine, label, note, overwrite)
 
 
-@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True), meta=_ask_meta())
 def restore_snapshot(label: str) -> dict[str, Any]:
     """Replace the current lens with a snapshot, and verify it matches what was saved.
 
@@ -457,7 +470,7 @@ def list_snapshots() -> dict[str, Any]:
     return snapshots.list_snapshots(engine)
 
 
-@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True), meta=_ask_meta())
 def delete_snapshot(label: str) -> dict[str, Any]:
     """Delete a saved snapshot and its .len file. This cannot be undone."""
     return snapshots.delete_snapshot(engine, label)
@@ -906,7 +919,7 @@ def get_monte_carlo_result(wait_s: float = 240.0) -> dict[str, Any]:
 # -- long-running commands ----------------------------------------------------
 
 
-@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False), meta=_ask_meta())
 def start_long_command(command: str, snapshot: bool = True) -> dict[str, Any]:
     """Start a long-running command (e.g. `AUT; ...; GO`) without waiting.
 

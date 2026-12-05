@@ -4,7 +4,9 @@ Copyright 2026 The CodeV-mcp Authors
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 CodeV-mcp is an independent project. It is not affiliated with, endorsed by,
-or sponsored by Synopsys, Inc. CODE V is a trademark of Synopsys, Inc.
+or sponsored by Keysight Technologies, Inc., which has owned CODE V since
+October 2025, or by Synopsys, Inc., its previous owner. CODE V is a trademark
+of its owner.
 
 This project contains no CODE V software, documentation or data. It drives a
 separately licensed CODE V installation at run time, and the reference data it

@@ -252,7 +252,7 @@ Suggested order: (1) publish to PyPI, with the `mcp-name` line in the README; (2
 1. **Can directory reviewers test codev-mcp without CODE V?** Policy 3D asks for a test account ([policy](https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy)). No source says how software that needs a commercial licence is handled. Options to raise through the portal's appeals or contact channel ([Submit your plugin](https://claude.com/docs/plugins/submit#appeal-a-refusal-or-a-rejection)):
    - recorded demos
    - the mock-engine test suite
-   - a reviewer licence arranged with Synopsys (ties into Phase 4)
+   - a reviewer licence arranged with Keysight (ties into Phase 4)
 2. **Does the Claude Desktop build users have accept `manifest_version` 0.4 and `server.type: "uv"`?** The CLI default is still 0.3 ([constants.ts](https://github.com/modelcontextprotocol/mcpb/blob/main/src/shared/constants.ts)). Anthropic's Claude Desktop docs mention only bundled Node ([MCPB page](https://claude.com/docs/connectors/building/mcpb)). Test on a clean Windows machine.
 3. **Does pywin32 work when uv installs it** in Desktop's managed environment and with `uvx`? Unverified: pip and uv don't run pywin32's post-install step. Test `win32com.client.Dispatch("CodeV.Application")` from a clean `uvx codev-mcp`.
 4. **The "settings" plugin component.** The platform table lists "`settings`" as loaded by Claude Code ([platform support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)). The current manifest reference and components pages document no such key or file, and nothing ties it to permission rules. Check with `claude plugin validate` before relying on it.
@@ -260,4 +260,17 @@ Suggested order: (1) publish to PyPI, with the `mcp-name` line in the README; (2
 6. **Is `requiresUserInteraction` honoured by Claude Desktop and Cowork?** It is documented for Claude Code only ([MCP docs](https://code.claude.com/docs/en/mcp)).
 7. **Signing.** Does Claude Desktop show signed and unsigned `.mcpb` files differently, or require signatures? Not documented in the sources reviewed ([CLI.md](https://github.com/modelcontextprotocol/mcpb/blob/main/CLI.md)).
 8. **Substitution of an empty optional `user_config`.** It is undocumented whether an unset optional value becomes an empty string or is dropped. The code already treats empty `CODEV_IDLE_MINUTES` and `CODEV_DIR` as unset (`engine.py`, `reference.py`), so either is safe.
-9. **Synopsys trademark.** No primary source on Synopsys's rules for using "CODE V" was reviewed here. The directory's brand check holds such names for a reviewer ([checklist](https://claude.com/docs/plugins/pre-submission-checklist#manifest-and-plugin-name)).
+9. **CODE V trademark.** CODE V moved from Synopsys to Keysight in October 2025 (see the addendum below). No primary source on Keysight's rules for using "CODE V" was found, and the current registrant of US registration 1630637 was not confirmed. The directory's brand check holds such names for a reviewer ([checklist](https://claude.com/docs/plugins/pre-submission-checklist#manifest-and-plugin-name)).
+
+---
+
+## Addendum (2026-12-05): CODE V's owner and licence terms
+
+- **Owner.** Keysight Technologies completed its purchase of Synopsys's Optical Solutions Group, including CODE V, on 2025-10-17 ([press release](https://www.businesswire.com/news/home/20251017434407/en/)). The CODE V 2026 help's legal notice is (c) Keysight and points to Keysight's EULA at [keysight.com/find/sweula](https://www.keysight.com/find/sweula).
+- **EULA read:** Keysight Software End-User License Agreement, published 2025-05-01, doc 5991-3402. Sections that bear on codev-mcp, read literally (not legal advice):
+  - **4.4** bars using the Software "as training input or prompt-based input into any Generative AI Program". Using the Software's output to train one is allowed. Section 2 defines Software to include documentation, data and license files, so `search_manual`, `read_manual_page` and the glass lookups are the most exposed. Analysis results are output.
+  - **5.2** bars integrating "or otherwise combin[ing]" the Software with third-party software without Keysight's prior written consent. CODE V ships its own COM API (and a MATLAB wrapper under `com/MATLAB_CV_API`), so the intended scope is unclear.
+  - **4.5** bars providing access to the Software via a web or network application, which rules out a hosted connector.
+  - **4.6** bars third parties from accessing, benefiting from or using the Software, so directory reviewers cannot use a customer's licence.
+  - **20** lets a separate signed agreement with Keysight take precedence, and supplemental terms in the documentation may grant more rights.
+- **Trademark.** No Keysight trademark-usage guidelines for third parties were found. Synopsys's [trademarks page](https://www.synopsys.com/company/legal/trademarks-brands) predates the sale.

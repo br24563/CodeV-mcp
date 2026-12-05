@@ -13,8 +13,9 @@ and a four-glass substitution study, and what the trial changed in the tools.
 What the agent can change, what Claude asks first, how the licence is used
 and what leaves your machine: [SECURITY.md](SECURITY.md).
 
-codev-mcp is not made, endorsed or supported by Synopsys. CODE V is a
-trademark of Synopsys, Inc.
+codev-mcp is not made, endorsed or supported by Keysight Technologies, which
+has owned CODE V since buying it from Synopsys in October 2025, nor by
+Synopsys. CODE V is a trademark of its owner.
 
 ## Install as a Claude Code plugin
 
@@ -50,6 +51,19 @@ plugin cannot ship permission rules, so the prompt appears even where your own
 rules would allow the tool. If you would rather not be asked, register the
 server yourself (below) and write your own rules. The plugin's tools are named
 `mcp__plugin_codev-mcp_codev__<tool>`.
+
+## Install in Claude Desktop
+
+On Windows with CODE V installed, download `codev-mcp-<version>.mcpb` from the
+[latest release](https://github.com/br24563/CodeV-mcp/releases/latest) and
+open it (if Windows asks which app to use, choose Claude), or drag it into
+Claude Desktop. Nothing else is needed: Claude Desktop fetches a Python and
+codev-mcp itself, so the first tool call can take a minute or two. The
+extension's settings are the same three as the plugin's. Claude Desktop asks
+for your approval the first time a tool is used and then remembers it, so,
+unlike the plugin, it does not ask before every risky call (see
+[SECURITY.md](SECURITY.md)). Desktop extensions do
+not update themselves: install the new `.mcpb` for each release.
 
 ## Install from source
 
@@ -324,6 +338,7 @@ CODE V is started on the first tool call that needs it, not when the server star
 | `CODEV_START_DIR` | `<data folder>\work` | CODE V starting directory; snapshots and plots are kept under it. Snapshots from the earlier `%TEMP%\codev-mcp` default are copied here on first use |
 | `CODEV_DIR` | from the COM registration | CODE V install folder used by the reference build |
 | `CODEV_IDLE_MINUTES` | `20` | Release the licence seat after this long without a tool call; `0` turns it off |
+| `CODEV_REQUIRE_APPROVAL` | off | `1` marks `run_command`, `start_long_command`, `save_lens`, `restore_snapshot` and `delete_snapshot` as needing the user's approval on every call (`anthropic/requiresUserInteraction`). Claude Code honours it, even in auto mode; Claude Desktop currently does not. The Desktop Extension sets it; the plugin uses its ask hook instead |
 | `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | The data folder: reference database and the default working folder. A database built under the earlier `%LOCALAPPDATA%\codev-mcp` default is still read if none exists here |
 
 Avoid pointing either folder into `%LOCALAPPDATA%` or `%APPDATA%`. When the
@@ -381,8 +396,9 @@ and vendor material stays out) and [ROADMAP.md](ROADMAP.md).
 
 Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-This is an independent project, not affiliated with or endorsed by Synopsys.
-CODE V is a trademark of Synopsys, Inc. The repository contains no CODE V
+This is an independent project, not affiliated with or endorsed by Keysight
+Technologies (CODE V's owner since October 2025) or Synopsys (its previous
+owner). CODE V is a trademark of its owner. The repository contains no CODE V
 software, documentation or data: the server drives your own licensed install,
 and the reference data it builds stays on your machine. Please keep
 vendor-derived material (manual text, glass catalogues, CODE V lens files) out

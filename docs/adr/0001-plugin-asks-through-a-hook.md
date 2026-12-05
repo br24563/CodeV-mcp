@@ -5,7 +5,7 @@ Claude Code plugins cannot ship permission rules, and the plugin directory's sec
 ## Considered Options
 
 - **`_meta["anthropic/requiresUserInteraction"]` on the server's tools.** Rejected: it prompts on every call, even in auto mode, and offers no "don't ask again"; it is also documented for Claude Code only.
-- **README instructions only.** Rejected: an install that does not ask by default contradicts the safety design we want to show Synopsys.
+- **README instructions only.** Rejected: an install that does not ask by default contradicts the safety design we want to show Keysight.
 - **A hook that writes the user's `settings.json`.** Rejected: the directory scan flags it.
 
 ## Consequences

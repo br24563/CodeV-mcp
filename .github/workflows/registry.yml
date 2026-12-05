@@ -2,6 +2,7 @@ name: MCP Registry
 
 # Publishes server.json to the MCP Registry as io.github.br24563/codev-mcp,
 # authenticating with GitHub OIDC: no token is stored in the repository.
+# Lists the PyPI package, plus the release's .mcpb when it has one.
 # The release workflow calls this after PyPI; run it by hand (Actions > MCP
 # Registry > Run workflow) to list a version that is already on PyPI.
 #
@@ -55,6 +56,22 @@ jobs:
             sleep 10
           done
           echo "codev-mcp $VERSION is not on PyPI"; exit 1
+
+      - name: Add the Desktop extension from the GitHub release, if it has one
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/codev-mcp-${VERSION}.mcpb"
+          if curl --fail --silent --location -o bundle.mcpb "$url"; then
+            sha=$(sha256sum bundle.mcpb | cut -d' ' -f1)
+            jq --arg url "$url" --arg v "$VERSION" --arg sha "$sha" \
+              '.packages += [{registryType: "mcpb", identifier: $url, version: $v, fileSha256: $sha, transport: {type: "stdio"}}]' \
+              server.json > server.tmp && mv server.tmp server.json
+            echo "Listing $url (sha256 $sha)"
+            rm bundle.mcpb
+          else
+            echo "No .mcpb in release v${VERSION}; listing the PyPI package only."
+          fi
 
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 

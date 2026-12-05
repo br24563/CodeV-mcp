@@ -7,7 +7,8 @@ passes the same three user settings:
 - ``CODEV_MCP_DATA``      data folder (default ``%USERPROFILE%\\codev-mcp``)
 - ``CODEV_DIR``           CODE V install folder, used only to build the reference data
 
-and two advanced ones, ``CODEV_PROGID`` and ``CODEV_START_DIR``.
+and two advanced ones, ``CODEV_PROGID`` and ``CODEV_START_DIR``. The Desktop
+Extension also sets ``CODEV_REQUIRE_APPROVAL`` (see ``server._ask_meta``).
 
 An extension manifest passes an empty string, or sometimes the unexpanded
 ``${user_config.x}`` placeholder, for an option the user left blank. Both mean
@@ -44,6 +45,11 @@ def idle_minutes() -> tuple[float, str | None]:
     except ValueError:
         return DEFAULT_IDLE_MINUTES, (f"CODEV_IDLE_MINUTES={raw!r} is not a number; "
                                       f"using {DEFAULT_IDLE_MINUTES:g} minutes")
+
+
+def require_approval() -> bool:
+    """CODEV_REQUIRE_APPROVAL: mark the risky tools as needing the user's approval on every call."""
+    return (env("CODEV_REQUIRE_APPROVAL") or "").lower() in ("1", "true", "yes", "on")
 
 
 def progid() -> str:

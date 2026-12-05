@@ -1,6 +1,6 @@
 {
   "name": "codev-mcp",
-  "owner": { "name": "The CodeV-mcp Authors" },
+  "owner": { "name": "Brendan Ryan" },
   "metadata": {
     "description": "codev-mcp for CODE V: an unofficial plugin that lets Claude drive your licensed CODE V install."
   },

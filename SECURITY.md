@@ -5,8 +5,9 @@ own CODE V install over COM, and lets Claude use CODE V through tools. This
 page covers what those tools can change, what Claude asks you before it acts,
 how the CODE V licence is used, and what leaves your machine.
 
-codev-mcp is not made, endorsed or supported by Synopsys. CODE V is a
-trademark of Synopsys, Inc.
+codev-mcp is not made, endorsed or supported by Keysight Technologies, which
+has owned CODE V since buying it from Synopsys in October 2025, nor by
+Synopsys. CODE V is a trademark of its owner.
 
 ## What the agent can change
 
@@ -45,8 +46,12 @@ How the asking happens depends on how you installed codev-mcp:
 - **Claude Code plugin:** the plugin's ask hook asks before these tools. Your
   own permission rules still apply on top of it. The README says how to turn
   the hook off.
-- **Claude Desktop extension:** Claude Desktop's own tool approval applies to
-  every tool, guided by the tools' annotations.
+- **Claude Desktop extension:** Claude Desktop asks for your approval the
+  first time a tool is used and remembers your answer, even if you uninstall
+  and reinstall the extension. Unlike the plugin, it does not ask before every
+  call to the five tools above. The extension marks those five as needing
+  approval on every call (`anthropic/requiresUserInteraction`), but Claude
+  Desktop does not currently act on that.
 - **A hand-written MCP config:** nothing is asked unless you add rules. The
   `.claude/settings.json` in this repository is an example for Claude Code.
 
