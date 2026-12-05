@@ -17,6 +17,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
+from codev_mcp import __version__
 from codev_mcp import (analyses, build_data, doctor, edits, montecarlo, plots, reference, settings, snapshots,
                        sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
@@ -151,7 +152,7 @@ class _CodeVServer(MCPServer):
         return decorator
 
 
-mcp = _CodeVServer("codev", instructions=INSTRUCTIONS)
+mcp = _CodeVServer("codev", instructions=INSTRUCTIONS, version=__version__)
 engine = CodeVEngine()
 
 

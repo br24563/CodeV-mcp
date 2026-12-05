@@ -228,7 +228,7 @@ paths are kept short and relative to the starting directory.
 Without the plugin, register the published package (needs uv):
 
 ```powershell
-claude mcp add codev -- uvx codev-mcp==0.1.0
+claude mcp add codev -- uvx codev-mcp==0.2.0
 ```
 
 or a source checkout:

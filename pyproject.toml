@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "codev-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "codev-mcp for CODE V: an unofficial MCP server that drives your licensed CODE V install over COM"
 readme = "README.md"
 requires-python = ">=3.11"

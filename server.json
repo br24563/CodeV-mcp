@@ -3,7 +3,7 @@
   "name": "io.github.br24563/codev-mcp",
   "title": "codev-mcp for CODE V",
   "description": "Unofficial: drive your licensed CODE V install over COM (Windows only, CODE V required)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "websiteUrl": "https://github.com/br24563/CodeV-mcp",
   "repository": {
     "url": "https://github.com/br24563/CodeV-mcp",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "codev-mcp",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

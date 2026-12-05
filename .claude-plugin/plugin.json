@@ -1,7 +1,7 @@
 {
   "name": "codev-mcp",
   "displayName": "codev-mcp for CODE V",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unofficial: lets Claude drive your licensed CODE V install over COM, with lens-design skills. Windows only; needs CODE V and uv. Not affiliated with Keysight or Synopsys.",
   "author": { "name": "Brendan Ryan" },
   "homepage": "https://github.com/br24563/CodeV-mcp",
@@ -37,7 +37,7 @@
     "codev": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["codev-mcp==0.1.0"],
+      "args": ["codev-mcp==0.2.0"],
       "env": {
         "CODEV_IDLE_MINUTES": "${user_config.idle_minutes}",
         "CODEV_MCP_DATA": "${user_config.data_folder}",
