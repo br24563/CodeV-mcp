@@ -6,6 +6,7 @@ the engine launches it (and takes a licence seat); ``stop_session`` releases it.
 
 from __future__ import annotations
 
+import functools
 import os
 from dataclasses import asdict
 from pathlib import Path
@@ -29,6 +30,7 @@ Every tool returns an envelope with `ok`, `errors` and `warnings`. CODE V
 often accepts a command and only prints a warning, so a call that returned is
 not proof it did what you meant: check `ok`, read `warnings`, and confirm an
 edit by reading the value back with `evaluate` or `get_surface_table`.
+When `ok` is false, `error_detail` says why.
 
 Commands are CODE V command-line syntax; separate several with `;`. Values are
 read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
@@ -94,7 +96,62 @@ def _ask_meta() -> dict[str, Any] | None:
 
 ASK_TOOLS = ("run_command", "start_long_command", "save_lens", "restore_snapshot", "delete_snapshot")
 
-mcp = MCPServer("codev", instructions=INSTRUCTIONS)
+# Older keys some modules still use for the failure message; error_detail is the canonical one.
+_LEGACY_FAILURE_KEYS = ("error", "exception")
+
+
+def _envelope(result: Any) -> Any:
+    """Complete the envelope INSTRUCTIONS promise on a tool's result, in place.
+
+    Every dict result gets `ok`, `errors` and `warnings` (lists; empty where
+    CODE V was not involved), and a failed one (`ok` false) always has
+    `error_detail`, the canonical failure message. Where a module used an older
+    key (`error`, `exception`) its text is copied into `error_detail` and the
+    old key is kept. Existing values are never changed. For `plot`, which
+    returns a list of content items, the JSON summary (first item) is completed.
+    """
+    target = result[0] if isinstance(result, list) and result and isinstance(result[0], dict) else result
+    if isinstance(target, dict):
+        target.setdefault("ok", True)
+        target.setdefault("errors", [])
+        target.setdefault("warnings", [])
+        if not target["ok"] and not target.get("error_detail"):
+            target["error_detail"] = _failure_message(target)
+    return result
+
+
+def _failure_message(result: dict[str, Any]) -> str:
+    for key in _LEGACY_FAILURE_KEYS:
+        if isinstance(result.get(key), str) and result[key]:
+            return result[key]
+    codev = result.get("errors") or result.get("codev_errors")
+    if codev:
+        return "; ".join(dict.fromkeys(str(e) for e in codev))  # each message once, in order
+    return "The call failed; see the other fields of this result."
+
+
+class _CodeVServer(MCPServer):
+    """MCPServer whose tools all return the full envelope (see `_envelope`).
+
+    The decorated name is the wrapped function, so calling a tool directly
+    from Python gives the same result an MCP client sees.
+    """
+
+    def tool(self, *args: Any, **kwargs: Any) -> Any:
+        register = super().tool(*args, **kwargs)
+
+        def decorator(fn: Any) -> Any:
+            @functools.wraps(fn)
+            def enveloped(*a: Any, **k: Any) -> Any:
+                return _envelope(fn(*a, **k))
+
+            register(enveloped)
+            return enveloped
+
+        return decorator
+
+
+mcp = _CodeVServer("codev", instructions=INSTRUCTIONS)
 engine = CodeVEngine()
 
 
@@ -645,7 +702,10 @@ def diagnose() -> dict[str, Any]:
     checks = [asdict(c) for c in doctor.run(engine=False)]
     failed = [c["name"] for c in checks if c["status"] == "FAIL"]
     warned = [c["name"] for c in checks if c["status"] == "WARN"]
-    return {"ok": not failed, "failed": failed, "warned": warned, "checks": checks}
+    out = {"ok": not failed, "failed": failed, "warned": warned, "checks": checks}
+    if failed:
+        out["error_detail"] = "Failed checks: " + ", ".join(failed) + ". Each check's remedy says how to fix it."
+    return out
 
 
 @mcp.tool(annotations=_read_only())

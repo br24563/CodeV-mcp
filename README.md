@@ -291,6 +291,20 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 
 ## Tools
 
+Every tool returns a JSON object (for `plot`, the first content item) with at
+least these keys:
+
+| Key | Meaning |
+|---|---|
+| `ok` | `true` if the call did what was asked |
+| `errors` | Error messages CODE V raised during the call (empty for tools that do not use CODE V) |
+| `warnings` | Warning messages CODE V raised, or setting problems for `session_status` |
+| `error_detail` | Present when `ok` is `false`: what went wrong, in one message |
+
+`ok` can be `true` with warnings, since CODE V often accepts a command and
+only warns. Some failures also carry an older key (`error` or `exception`);
+`error_detail` always holds the message, so read that one.
+
 | Tool | Purpose |
 |---|---|
 | `attach_to_window` / `detach_from_window` | Drive your open CODE V window instead of a background session; detaching leaves it open |
@@ -325,8 +339,9 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 
 The reference tools never start CODE V.
 
-Every tool returns an envelope with `ok`, `errors`, `warnings` and `plots`,
-filled from CODE V's COM events, so the agent can tell "ran" from "ran cleanly".
+In tools that use CODE V, `errors` and `warnings` (and `plots`, the plot
+files written) come from CODE V's COM events, so the agent can tell "ran"
+from "ran cleanly".
 
 CODE V is started on the first tool call that needs it, not when the server starts.
 
