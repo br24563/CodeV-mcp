@@ -119,13 +119,13 @@ decisions in [docs/adr/](docs/adr/). Order:
 - [ ] Licence seat on disconnect: measure whether a server ended 300 ms after
   disconnect leaves CODE V holding a seat; if so, end orphaned CODE V
   processes on the next start.
-- [ ] One `v*` tag publishes PyPI, the `.mcpb` and the Registry listing, with
+- [x] One `v*` tag publishes PyPI, the `.mcpb` and the Registry listing, with
   versions in lockstep.
 - [x] `SECURITY.md`: what the agent can change, what is asked first, licence
   seats, that nothing leaves the machine except tool results Claude sees,
   and how to report a vulnerability.
-- [ ] README rewritten as the documentation page, around the channels.
-- [ ] Name "codev-mcp for CODE V", marked unofficial and not affiliated with
+- [x] README rewritten as the documentation page, around the channels.
+- [x] Name "codev-mcp for CODE V", marked unofficial and not affiliated with
   Keysight or Synopsys in every listing. A short video is optional.
 
 **Done when** a Windows account with CODE V and no Python installs

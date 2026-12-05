@@ -1,7 +1,8 @@
 # Contributing
 
 Bug reports, questions and pull requests are welcome. See
-[ROADMAP.md](ROADMAP.md) for where the project is heading.
+[ROADMAP.md](ROADMAP.md) for where the project is heading, and
+[README.md](README.md) for what codev-mcp does and how users install it.
 
 ## Keep vendor material out
 
@@ -15,17 +16,157 @@ test fixtures:
 
 Test fixtures are synthetic: they follow CODE V's formats with made-up values.
 
-## Tests
+## Install from source
 
-The unit tests use a fake CODE V and run anywhere on Windows, including CI:
+You need Windows, CODE V with its COM server registered, and Python 3.11 or
+later.
 
 ```powershell
+py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[test]"
+```
+
+To use a checkout from Claude Code, register it for the current project:
+
+```powershell
+claude mcp add codev -- C:\full\path\to\.venv\Scripts\python.exe -m codev_mcp
+```
+
+Without the `claude` command (the desktop app does not put one on PATH),
+create `.mcp.json` in the project root:
+
+```json
+{
+  "mcpServers": {
+    "codev": {
+      "type": "stdio",
+      "command": "C:\\full\\path\\to\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "codev_mcp"]
+    }
+  }
+}
+```
+
+This repository ignores `.mcp.json`, because it holds a machine-specific path.
+The ask rules in `.claude/settings.json` cover a server registered as `codev`.
+
+The package also installs two command-line tools, the terminal equivalents of
+the `build_reference_data` and `diagnose` tools:
+
+- **`codev-mcp-build-data`** builds the reference data.
+  - It finds the install from the COM registration; `--codev-dir` overrides
+    that.
+  - It starts no CODE V session, uses no licence, and takes a few minutes.
+- **`codev-mcp-doctor`** checks the install.
+  - `--engine` also starts CODE V once, which takes a licence seat.
+  - `--json` gives machine-readable output, and `--strict` exits 1 on
+    warnings.
+
+## Tests
+
+The unit tests use a fake CODE V (`tests/fake_codev.py`), need no licence, and
+run in CI on every push:
+
+```powershell
 .venv\Scripts\python.exe -m pytest tests
 ```
 
-The scripts in `scripts/` drive a real CODE V and need a licence; run the ones
-that cover your change before opening a pull request, and say which you ran.
+The scripts in `scripts/` drive a real CODE V. Run the ones that cover your
+change before opening a pull request, and say which you ran. All but
+`reference_test` and `version_check` take a licence seat while they run.
+
+| Script | What it checks |
+|---|---|
+| `reference_test` | The reference data against published glass values (no licence) |
+| `smoke_test` | Drives CODE V directly |
+| `edit_test` | Every edit tool on a sample lens, including a short optimization that must move the variables and nothing else |
+| `field_test` | Distortion and field curves against CODE V's own FIE listing, including the sign convention |
+| `idle_test` | The idle timeout with a 4-second limit: release, restore with edits and variables intact, no release during a long command |
+| `snapshot_test` | Saves, wrecks and restores a lens; a restore that does not match its fingerprint is reported |
+| `plot_test` | Every plot kind, from a deliberately long folder path |
+| `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems. `--sweep` runs the read-only tools on every sample lens |
+| `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
+| `sysdata_test` | Fields, wavelengths and the aperture on an infinite-object and a finite-object lens, including the refusals |
+| `tolerance_test` | `tolerance_analysis` on the Cooke triplet (RMS and MTF), a zoom lens and a decentered mirror system: each field's value with tolerances equals nominal plus probable change, repeated runs agree, no tolerances are left behind |
+| `monte_carlo_test` | Sets, reads back and deletes tolerances and compensators; compares TOR's sensitivity and inverse modes; runs `monte_carlo` on four metrics and a zoom lens, checking the lens, variables and tolerances come back unchanged. On the double Gauss: qualifiers, rollback of a failed change, the inverse budget |
+| `optimize_test` | `optimize` on the Cooke triplet and a zoom lens: constraints met, undo by snapshot, wavefront error function, a constraint CODE V rejects. On the double Gauss: AUT's stop reason, `min_improvement`, and that a wavefront call's warnings do not leak into the next tool |
+| `version_check OLD_DIR NEW_DIR` | Compares two CODE V installs without a licence: the COM methods the tools call, the manual pages they rely on, sample lenses and glass catalogs. Run it when a new CODE V version arrives |
+| `mcp_client_test` | Launches the server over stdio and calls its tools the way an agent would |
+
+Run them as `.venv\Scripts\python.exe scripts\<name>.py`.
+
+## Releases and the Desktop extension
+
+`scripts/build_mcpb.py` builds the Claude Desktop extension (`.mcpb`) for the
+version in `pyproject.toml`.
+
+- The bundle holds no codev-mcp source. Its `pyproject.toml` pins that version
+  from PyPI, which Claude Desktop's uv installs.
+- The manifest's tool list is read from the server.
+- `--schema` checks the manifest against MCPB's JSON schema.
+- To try unreleased changes in Claude Desktop, use `--dev-wheel`. It packs a
+  wheel of the checkout instead, and the extension is labelled "(dev build)".
+
+To release:
+
+1. Raise the version in `pyproject.toml`, `src/codev_mcp/__init__.py`,
+   `server.json` (both fields), `.claude-plugin/plugin.json` (the version and
+   the `uvx` pin) and the README's `uvx` examples. `tests/test_versions.py`
+   fails if any of them differ.
+2. Push the tag and the commit together, since the plugin on `main` pins the
+   new version, and approve the release promptly:
+
+   ```powershell
+   git tag -a vX.Y.Z -m "codev-mcp X.Y.Z"
+   git push origin main vX.Y.Z
+   ```
+
+The `v*` tag runs `release.yml`:
+
+1. tests and builds;
+2. after a reviewer approves the `pypi` environment, PyPI;
+3. a GitHub release with the `.mcpb`;
+4. the MCP Registry listing of both, through `registry.yml`.
+
+## Layout
+
+- `src/codev_mcp/engine.py`: the COM wrapper; one worker thread owns the COM
+  object
+- `src/codev_mcp/server.py`: the MCP tool definitions and the result envelope
+- `src/codev_mcp/settings.py`: every setting, read from environment variables
+- `src/codev_mcp/edits.py`: lens edits with read-back checks
+- `src/codev_mcp/sysdata.py`: fields, wavelengths and aperture
+- `src/codev_mcp/snapshots.py`: named, fingerprinted lens snapshots
+- `src/codev_mcp/plots.py`: plots rendered to PNG
+- `src/codev_mcp/analyses.py`: typed analyses (RMSSPOT, RMS_1FLD, PSF_1FLD,
+  MTF_1FLD, FIE)
+- `src/codev_mcp/optimize.py`: typed optimization
+- `src/codev_mcp/toldata.py`: tolerances and compensators in the lens, with
+  read-back
+- `src/codev_mcp/tolerance.py`: TOR sensitivity analysis (listing parser)
+- `src/codev_mcp/montecarlo.py`: TOLMONTE runs, statistics and yield
+- `src/codev_mcp/build_data.py`: builds the local reference database
+- `src/codev_mcp/reference.py`: manual search and glass lookup over that
+  database
+- `src/codev_mcp/doctor.py`: install checks behind `diagnose` and
+  `codev-mcp-doctor`
+- `skills/`: workflow skills (design review, optimization loop, glass
+  substitution, tolerancing)
+- `.claude-plugin/`, `hooks/`: the Claude Code plugin, its marketplace entry
+  and its ask hook
+- `server.json`: the MCP Registry listing
+- `scripts/`: the live CODE V checks and the `.mcpb` builder
+
+Implementation notes:
+
+- **Plot paths.** Plots are written at full size to `<starting
+  directory>\plots`, and the agent gets a copy scaled to `max_pixels`. Legacy
+  plots (layout, ray fan, field curves, spot) go through `GRA` and `GCV`;
+  charts (MTF, PSF) go through `WGF`. CODE V truncates `GRA` file names
+  beyond about 80 characters, so plot paths are kept short and relative to the
+  starting directory.
+- **Attached windows.** In attached mode `StopCodeV` only disconnects, as
+  CODE V's interactive-COM examples rely on.
 
 ## Sign your commits (DCO)
 
