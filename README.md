@@ -95,10 +95,18 @@ them on every push. The live checks below drive a real CODE V.
   an infinite-object and a finite-object lens, including the refusals.
 - `tolerance_test` runs `tolerance_analysis` on the Cooke triplet (RMS and
   MTF), a zoom lens and a decentered mirror system, and checks that each
-  field's value with tolerances equals nominal plus probable change.
+  field's value with tolerances equals nominal plus probable change, and that
+  repeated runs agree and leave no tolerances behind.
+- `monte_carlo_test` sets, reads back and deletes tolerances and
+  compensators, compares TOR's sensitivity and inverse modes, and runs
+  `monte_carlo` on four metrics and a zoom lens, checking that the lens, its
+  variables and its tolerances come back unchanged; on the double Gauss it
+  checks qualifiers, rollback of a failed change, and the inverse budget.
 - `optimize_test` runs `optimize` on the Cooke triplet and a zoom lens:
   constraints met, undo by snapshot, wavefront error function, and a
-  constraint CODE V rejects (it is named, and the run is marked failed).
+  constraint CODE V rejects (it is named, and the run is marked failed). On
+  the double Gauss it checks AUT's stop reason, `min_improvement`, and that a
+  wavefront call's warnings do not leak into the next tool.
 - `version_check OLD_DIR NEW_DIR` compares two CODE V installs without a
   licence: the COM methods the tools call, the manual pages they rely on,
   sample lenses and glass catalogs. Run it when a new CODE V version arrives.
@@ -240,8 +248,10 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
-| `tolerance_analysis` | TOR on RMS wavefront or MTF: per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most |
-| `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights; reports the error function, per-cycle history, variables before and after, and whether each constraint was met |
+| `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions; confirmed by read-back, all or nothing |
+| `tolerance_analysis` | TOR on RMS wavefront or MTF, in sensitivity mode (the lens's tolerances) or inverse mode (TOR sizes each tolerance for a degradation step, returned as a full budget that `set_tolerances` accepts): per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most. Leaves the lens's tolerances as they were |
+| `monte_carlo` / `get_monte_carlo_result` | TOLMONTE on spot size, MTF, Strehl or encircled energy: per-field spread over random builds, and yield against a threshold, compensated on the back focus or chosen variables; runs on a copy of the lens |
+| `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights; reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `reference_status` | Whether the reference data is built and what it holds |
 | `search_manual` / `read_manual_page` | Full-text search of the CODE V help, then read a page |
@@ -295,7 +305,11 @@ its own licence feature: CODE V names the version in the licence error.
 - `src/codev_mcp/analyses.py` — typed analyses (RMSSPOT, RMS_1FLD, PSF_1FLD, MTF_1FLD, FIE)
 - `src/codev_mcp/build_data.py` — builds the local reference database
 - `src/codev_mcp/reference.py` — manual search and glass lookup over that database
+- `src/codev_mcp/toldata.py` — tolerances and compensators in the lens, with read-back
+- `src/codev_mcp/tolerance.py` — TOR sensitivity analysis (listing parser)
+- `src/codev_mcp/montecarlo.py` — TOLMONTE runs, statistics and yield
 - `src/codev_mcp/server.py` — MCP tool definitions
+- `skills/` — workflow skills: design review, optimization loop, glass substitution, tolerancing
 - `scripts/` — reference, connection and end-to-end tests
 
 ## Glass data notes

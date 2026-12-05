@@ -44,6 +44,8 @@ class FakeCodeV:
         self.outputs: dict[str, str] = {}
         self.values: dict[str, Any] = {}  # extra database items, keyed by upper-case expression
         self.async_text: str | None = None  # listing an AsyncCommand produces
+        self._held: list[str] = []  # warnings CODE V hands over only on the next request
+        self.on_async = None  # optional callable(text), e.g. to write files a macro would
         # object, two surfaces of one element, image
         self.surfaces = [
             {"rdy": FLAT, "thi": 1e10, "gla": "", "cir": None},
@@ -186,8 +188,18 @@ class FakeCodeV:
             raise IndexError(k)
         return k
 
+    def _release_held(self) -> None:
+        held, self._held = self._held, []
+        for text in held:
+            self._events.OnCodeVWarning(text)
+
     def EvaluateExpression(self, expression: str) -> Any:  # noqa: N802
+        self._release_held()
+        self._async_output = ""  # like CODE V, a request replaces CommandOutput
         e = expression.strip().upper()
+        if e == "(NUM S)":
+            self._last = float(len(self.surfaces))
+            return self._last
         if e in self.values:
             self._last = self.values[e]
             return self._last
@@ -230,8 +242,14 @@ class FakeCodeV:
     # -- commands -----------------------------------------------------------
 
     def Command(self, text: str) -> str:  # noqa: N802
+        self._release_held()
         self.commands.append(text)
         up = text.strip().upper()
+        if up == "WARNLATE":
+            # Like CODE V: the call's last warning is held until the next request.
+            self._events.OnCodeVWarning("Warning: first")
+            self._held.append("Warning: held back")
+            return "Command End:"
         if up in self.outputs:
             return self.outputs[up]
         if m := re.fullmatch(r"THI (S\w+) (-?[\d.]+(?:E-?\d+)?)", up):
@@ -261,6 +279,8 @@ class FakeCodeV:
         # Like CODE V, reject a constraint keyword it does not accept, and run on.
         for word in re.findall(r";\s*(BFL)\b", text.upper()):
             self._events.OnCodeVError(f"Error: Invalid constraint {word}")
+        if self.on_async is not None:
+            self.on_async(text)
         self._executing_until = time.monotonic() + self.async_seconds
         self._async_output = self.async_text if self.async_text is not None else f"finished: {text}"
 

@@ -131,6 +131,7 @@ class CodeVEngine:
         self.start_dir = start_dir or os.environ.get("CODEV_START_DIR") or default_start_dir()
         self._cv: Any = None
         self._events_attached = False
+        self._last_output: str | None = None  # see command_output()
         self._log = _EventLog()
         self._pool = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="codev-com", initializer=self._init_thread
@@ -155,6 +156,39 @@ class CodeVEngine:
 
         pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
 
+    def _flush_events(self) -> None:
+        """Make CODE V deliver events still queued from the call that just ran.
+
+        CODE V hands over a call's last event only when the next request
+        arrives, so without this it would land in the next tool's result. A
+        cheap EvaluateExpression is such a request (property reads are not).
+        Skipped while a long command runs: it would wait for it.
+        """
+        cv = self._cv
+        if cv is None:
+            return
+        try:
+            if not cv.IsExecutingCommand:
+                # The request clears CommandOutput, where a finished long command's
+                # listing waits to be read; keep it for command_output(). Empty means
+                # an earlier flush (or evaluation) cleared it: keep the copy we have.
+                output = str(cv.CommandOutput or "")
+                if output:
+                    self._last_output = output
+                cv.EvaluateExpression("(NUM S)")
+        except Exception:  # the session may be gone; the call's own result says so
+            pass
+
+    def command_output(self) -> str:
+        """CommandOutput as the last command left it (the full listing of a finished
+        long command). Call on the COM thread, inside ``with_ops``/``with_cv``.
+
+        Live output wins: it is newer than any copy. Empty live output means a
+        flush cleared it, so the copy taken just before is the answer.
+        """
+        live = str(self._cv.CommandOutput or "") if self._cv is not None else ""
+        return live or self._last_output or ""
+
     def _run(self, fn: Callable[[], dict]) -> dict:
         """Run ``fn`` on the COM thread and attach the events it produced."""
 
@@ -164,6 +198,7 @@ class CodeVEngine:
                 result = fn()
             except Exception as exc:  # com_error or anything else
                 result = {"ok": False, "exception": _describe(exc)}
+            self._flush_events()
             events = self._log.drain()
             if events["errors"] or "exception" in result:
                 result["ok"] = False
@@ -175,6 +210,7 @@ class CodeVEngine:
             if self.mode == "attached" and "exception" in result and _looks_disconnected(result["exception"]):
                 # The user closed the window (or CODE V went away): say so plainly.
                 self._cv = None
+                self._last_output = None
                 result["error_detail"] = ("The attached CODE V window has closed or stopped responding. "
                                           "Call attach_to_window again, or detach_from_window to go back to a "
                                           "background session.")
@@ -228,6 +264,7 @@ class CodeVEngine:
             pass
         finally:
             self._cv = None
+            self._last_output = None
         self._idle_label = label
         self.last_idle_stop = {
             "at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -367,6 +404,7 @@ class CodeVEngine:
                 self._cv.StopCodeV()
             finally:
                 self._cv = None
+                self._last_output = None
             return {"stopped": True}
 
         return self._run(fn)
@@ -437,6 +475,7 @@ class CodeVEngine:
             pass
         finally:
             self._cv = None
+            self._last_output = None
             self._sink = None
             self.mode = "background"
             self.attached_window = None
@@ -558,7 +597,7 @@ class CodeVEngine:
                 self._cv.Wait(int(wait_ms))
             if self._cv.IsExecutingCommand:
                 return {"executing": True}
-            output, clipped = _clip(self._cv.CommandOutput)
+            output, clipped = _clip(self.command_output())
             return {"executing": False, "output": output, "output_truncated": clipped}
 
         return self._run(fn)

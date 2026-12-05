@@ -128,3 +128,38 @@ def test_rejected_constraint_is_named_and_the_run_still_reports(make_engine):
     efl, bfl = r["constraints"]
     assert efl["status"] == "met" and bfl["status"].startswith("rejected by CODE V")
     assert "BFL" in r["warning"]
+
+
+AUT_TAIL = """
+ Active Constraints -   1:    target        value         diff        cost
+ EFL                    =   1.00000E+02   9.99974E+01  -2.568E-03  -3.549E-02
+    WARNING - Frozen Thickness Violations:
+ Mn ET S1        Mn ET S3        Mn CT S4
+
+CYCLE NUMBER 7:
+
+ ERR. F.  =      314.64896567       (change =       -2.01809005)
+
+
+    Normal AUTO Completion - System improvement less than IMP
+Command End:
+"""
+
+
+def test_stop_reason_and_thickness_violations():
+    r = optimize._stop_reason(AUT_TAIL, [400.0, 330.0, 316.67, 314.65], 25)
+    assert r["stopped_because"] == "Normal AUTO Completion - System improvement less than IMP"
+    assert r["thickness_violations"] == ["Mn ET S1", "Mn ET S3", "Mn CT S4"]
+    assert r["last_cycle_gain"] == pytest.approx(0.0064, abs=1e-4) and "hint" not in r  # under 1%: no rerun hint
+
+
+def test_stop_reason_suggests_a_rerun_while_still_gaining():
+    r = optimize._stop_reason(AUT_TAIL, [400.0, 330.0, 320.0], 25)
+    assert "min_improvement" in r["hint"]
+
+
+def test_min_improvement():
+    cmd, _ = optimize.build_command(None, None, None, "ray", 40, 0.01)
+    assert cmd == "AUT; MXC 40; IMP 0.01; GO"
+    with pytest.raises(ValueError, match="min_improvement"):
+        optimize.build_command(None, None, None, "ray", 40, 1.5)

@@ -14,7 +14,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from codev_mcp import analyses, edits, plots, reference, snapshots, sysdata
+from codev_mcp import analyses, edits, montecarlo, plots, reference, snapshots, sysdata, toldata
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine
@@ -32,7 +32,9 @@ read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
 Surface 0 is the object and the last surface is the image.
 
 To optimize, use `optimize` with structured constraints rather than raw AUT text.
-For tolerance sensitivity and expected as-built performance, use `tolerance_analysis` (TOR).
+Tolerancing: `list_tolerances`, `set_tolerances` and `delete_tolerances` manage the lens's
+tolerances and compensators; `tolerance_analysis` (TOR) gives sensitivities and expected
+as-built performance; `monte_carlo` (TOLMONTE) gives the spread over random builds and yield.
 Read and change fields, wavelengths and the aperture with `get_system_data`, `set_fields`,
 `set_wavelengths` and `set_aperture`.
 To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
@@ -633,6 +635,7 @@ def optimize(
     cycles: int = 25,
     wait_s: float = 180.0,
     release_solves: bool = False,
+    min_improvement: float | None = None,
 ) -> dict[str, Any]:
     """Run CODE V's optimization (AUT) from structured settings and report the result.
 
@@ -647,8 +650,11 @@ def optimize(
     Returns the error function after the run (total, aberration and
     constraint parts, from CODE V's database), the per-cycle history, every
     variable before and after, and each constraint's achieved value and
-    whether it was met. If the run outlasts `wait_s`, the result says so; call
-    get_optimization_result later.
+    whether it was met (equality within 1e-4 relative, with the deviation).
+    `stopped_because` is AUT's closing message: by default it stops once
+    cycles gain under 5% (`min_improvement` sets that fraction) or after
+    `cycles`; `hint` says when another run looks worthwhile. If the run
+    outlasts `wait_s`, the result says so; call get_optimization_result later.
     """
     return optimizer.run(
         engine, wait_s,
@@ -656,7 +662,7 @@ def optimize(
         constraints=[c.model_dump() for c in constraints] if constraints else None,
         thickness_limits=thickness_limits.model_dump() if thickness_limits else None,
         field_weights=field_weights, error_function=error_function, cycles=cycles,
-        release_solves=release_solves,
+        release_solves=release_solves, min_improvement=min_improvement,
     )
 
 
@@ -669,20 +675,110 @@ def get_optimization_result() -> dict[str, Any]:
 # -- tolerancing ---------------------------------------------------------------
 
 
+class SurfaceRange(BaseModel):
+    first: int = Field(description="First surface.")
+    last: int = Field(description="Last surface (inclusive).")
+
+
+QUALIFIERS_HELP = ("Qualifiers, part of the tolerance's identity: R (e.g. CODE V's default cemented rolls "
+                   "RLX/RLY Si..j R), Zk (one zoom position), Ck (coupling), L'abc' (label), V or F (variable or "
+                   "frozen for TOR's inverse mode). Copy them from list_tolerances to address an existing row.")
+
+
+class ToleranceEntry(BaseModel):
+    type: str = Field(description="CODE V tolerance code: DLR radius, DLF power (fringes), CYD/CYN/IRR "
+                      "irregularity (fringes), DLT thickness, DLN index, DLV V-number (fraction), TRX/TRY surface "
+                      "tilt (TIR, lens units), DSX/DSY group decenter and BTX/BTY group tilt (radians), RLX/RLY "
+                      "roll; group types need end_surface. For compensators, e.g. DLZ (focus) on the image surface.")
+    surface: int = Field(description="Surface the tolerance applies to (first of a range).")
+    end_surface: int | None = Field(default=None, description="Last surface, for element or group tolerances.")
+    qualifiers: str | None = Field(default=None, description=QUALIFIERS_HELP)
+    value: float | None = Field(default=None, description="Size (plus and minus) in the type's units (see type; "
+                                "list_tolerances gives units per row). Omit for CODE V's default. For a compensator, "
+                                "its allowed range.")
+
+
+class ToleranceRef(BaseModel):
+    type: str | None = Field(default=None, description="Tolerance code; omit to match every type on the surfaces.")
+    surface: int
+    end_surface: int | None = None
+    qualifiers: str | None = Field(default=None, description=QUALIFIERS_HELP)
+
+
+class CompensatorVariable(BaseModel):
+    surface: int = Field(description="Surface number.")
+    parameter: Literal["radius", "thickness", "glass"]
+
+
+@mcp.tool(annotations=_read_only())
+def list_tolerances() -> dict[str, Any]:
+    """Tolerances and compensators stored in the lens (from CODE V's TLI listing).
+
+    Each row: index, type, surface (and end_surface for ranges), value, and
+    `variable` (TOR's inverse mode may resize it; otherwise frozen).
+    """
+    return toldata.list_tolerances(engine)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_tolerances(
+    tolerances: list[ToleranceEntry] | None = None,
+    compensators: list[ToleranceEntry] | None = None,
+    defaults: SurfaceRange | None = None,
+) -> dict[str, Any]:
+    """Add or change tolerances and compensators in the lens, confirmed by read-back.
+
+    `defaults` first generates CODE V's standard set for a centred system on
+    those surfaces (DLR, DLF, CYD/CYN, DLT, DLN, DLV, TRX/TRY, group
+    DSX/DSY and BTX/BTY, and RLX/RLY with R on cemented groups);
+    `tolerances` then add or overwrite single entries. An entry changes the
+    existing row only when type, surfaces and qualifiers all match, otherwise
+    it adds a new one (`notes` flags a likely duplicate). All or nothing: if
+    any command is rejected or any read-back differs, the lens is put back.
+
+    Compensators are what TOR may adjust (e.g. DLZ on the image surface for
+    focus). Monte Carlo does not use them: give `monte_carlo` its own.
+    """
+    return toldata.set_tolerances(engine, defaults.model_dump() if defaults else None,
+                                  [t.model_dump() for t in tolerances or []],
+                                  [c.model_dump() for c in compensators or []])
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def delete_tolerances(
+    tolerances: list[ToleranceRef] | None = None,
+    compensators: list[ToleranceRef] | None = None,
+    everything: bool = False,
+) -> dict[str, Any]:
+    """Delete tolerances or compensators from the lens, confirmed by read-back.
+
+    A ref without `type` deletes every tolerance (or compensator) on those
+    surfaces; with `type`, only the row whose qualifiers match. `everything`
+    deletes all tolerances and compensators. All or nothing, as set_tolerances.
+    """
+    return toldata.delete_tolerances(engine, [t.model_dump() for t in tolerances or []],
+                                     [c.model_dump() for c in compensators or []], everything)
+
+
 @mcp.tool(annotations=_read_only())
 def tolerance_analysis(
     criterion: Literal["rms", "mtf"] = "rms",
     frequency: float | None = None,
     azimuth: Literal["tan", "rad"] = "tan",
+    mode: Literal["sensitivity", "inverse"] = "sensitivity",
+    degradation: float | None = None,
     top: int = 10,
     wait_s: float = 300.0,
 ) -> dict[str, Any]:
     """Tolerance sensitivity and expected as-built performance, from CODE V's TOR.
 
     `criterion` "rms" (polychromatic RMS wavefront, waves) or "mtf" (needs
-    `frequency` in cycles/mm and `azimuth`). Uses the tolerances and
-    compensators defined in the lens, or TOR's built-in budget and the back
-    focus compensator when none are defined. Does not change the lens.
+    `frequency` in cycles/mm and `azimuth`). `mode` "sensitivity" evaluates
+    the lens's tolerances as they are (TOR's default set if it has none);
+    "inverse" asks TOR to size each variable tolerance so it alone degrades
+    performance by `degradation` (default 0.01): a way to draft a tolerance
+    budget, which you then enter with `set_tolerances`. The lens's tolerances
+    and compensators are left as they were.
 
     Per field: nominal value, probable change, cumulative probability table
     (50/84.1/97.7/99.9%), the value with tolerances at 97.7%
@@ -690,7 +786,43 @@ def tolerance_analysis(
     ranked by their effect (value, change for plus and minus errors,
     compensator moves). Also names the worst field.
     """
-    return tolerancing.run(engine, criterion, frequency, azimuth, top, wait_s)
+    return tolerancing.run(engine, criterion, frequency, azimuth, top, wait_s, mode, degradation)
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
+def monte_carlo(
+    trials: int = 100,
+    metric: Literal["spot", "mtf", "strehl", "encircled_energy"] = "spot",
+    frequency: float | None = None,
+    azimuth: Literal["tan", "rad"] = "tan",
+    percent: float | None = None,
+    compensators: list[CompensatorVariable] | None = None,
+    threshold: float | None = None,
+    wait_s: float = 240.0,
+) -> dict[str, Any]:
+    """Monte Carlo tolerancing (CODE V's TOLMONTE): performance over random builds, and yield.
+
+    Each trial perturbs the lens by all its tolerances at once (add them with
+    `set_tolerances` first), refocuses with `compensators` (default: the
+    back focus, the thickness before the image; [] for none) and evaluates
+    `metric` per field: "spot" (RMS spot diameter), "mtf" (needs `frequency`
+    in cycles/mm, `azimuth`), "strehl", or "encircled_energy" (diameter at
+    `percent`, default 80). With `threshold`, reports the fraction of builds
+    that meet it per field and on all fields at once (yield).
+
+    Runs on a copy; the session's lens is put back afterwards. Takes roughly
+    0.5 s per trial for a triplet. If it is still running after `wait_s`, call
+    `get_monte_carlo_result`.
+    """
+    return montecarlo.start(engine, trials, metric, frequency, azimuth, percent,
+                            [c.model_dump() for c in compensators] if compensators is not None else None,
+                            threshold, wait_s)
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
+def get_monte_carlo_result(wait_s: float = 240.0) -> dict[str, Any]:
+    """Wait for a running monte_carlo and return its report (as monte_carlo does)."""
+    return montecarlo.result(engine, wait_s)
 
 
 # -- long-running commands ----------------------------------------------------

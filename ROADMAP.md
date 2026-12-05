@@ -61,14 +61,20 @@ Covers a designer's main workflow without raw commands.
 - Aspheres and zoom.
 - Tolerancing:
   - [x] Sensitivities and expected as-built performance (`tolerance_analysis`,
-    from TOR, on RMS wavefront or MTF), with TOR's default budget or the
-    lens's own tolerances and compensators.
-  - [ ] Setting tolerances and compensators through typed tools.
-  - [ ] Monte Carlo (TOLMONTE) for yield.
+    from TOR, on RMS wavefront or MTF), in sensitivity mode (the lens's own
+    tolerances, or CODE V's default set) or inverse mode (a draft budget),
+    leaving the lens's tolerances as they were.
+  - [x] Setting tolerances and compensators through typed tools
+    (`list_tolerances`, `set_tolerances`, `delete_tolerances`), confirmed by
+    read-back from TLI.
+  - [x] Monte Carlo (`monte_carlo`, from TOLMONTE) on spot size, MTF, Strehl
+    or encircled energy, with per-field spread and yield against a threshold,
+    run on a copy of the lens.
 - [x] Interactive mode (`attach_to_window`, `detach_from_window`): drive the
   user's open CODE V window through CVLocator, with events captured as in a
   background session; detaching leaves the window open.
-- Skills: design review, optimization loop, glass substitution, tolerancing.
+- [x] Skills (`skills/`): design review, optimization loop, glass
+  substitution, tolerancing. They ship with the Claude Code plugin in Phase 3.
 
 **Done when** a second trial covering optimization, a glass change and a
 tolerance run uses `run_command` at most once.

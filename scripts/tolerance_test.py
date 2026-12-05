@@ -59,6 +59,11 @@ def main() -> int:
               f"biggest: {f0['top_sensitivities'][0]['tolerance']}")
         after = [(x["radius"], x["thickness"]) for x in server.get_surface_table()["surfaces"]]
         check("TOR does not change the lens", before == after)
+        check("... nor leave tolerances in it", server.list_tolerances()["tolerance_count"] == 0)
+        again = server.tolerance_analysis()
+        # TOR generates defaults itself only once per session; a second run must not differ.
+        check("a second run on the same lens agrees", again["ok"] and [f["with_tolerances_97_7"] for f in again["fields"]]
+              == [f["with_tolerances_97_7"] for f in r["fields"]], again.get("fields", again))
 
         m = server.tolerance_analysis(criterion="mtf", frequency=20)
         check("MTF run at 20 cycles/mm", m["ok"] and m["criterion"] == "mtf" and m["fields"][0]["frequency"] == 20

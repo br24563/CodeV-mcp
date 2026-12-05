@@ -19,6 +19,7 @@ from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 QUANTITY = re.compile(r"^[A-Z][A-Z0-9]{1,5}$")
 QUALIFIERS = re.compile(r"^[A-Za-z0-9 .]*$")  # e.g. "S3", "S1..11", "Z2 F3", "MEC"
 INVALID_ERF = 9.999e9
+EQUALITY_TOLERANCE = 1e-4
 
 THICKNESS_LIMITS = {
     "max_center": "MXT",
@@ -46,11 +47,16 @@ def build_command(
     field_weights: list[float] | None,
     error_function: str,
     cycles: int,
+    min_improvement: float | None = None,
 ) -> tuple[str, list[dict]]:
     """The AUT command and a normalised list of the constraints it contains."""
     if not 1 <= int(cycles) <= 500:
         raise ValueError("cycles must be 1..500.")
     parts = ["AUT", f"MXC {int(cycles)}"]
+    if min_improvement is not None:
+        if not 0 <= float(min_improvement) < 1:
+            raise ValueError("min_improvement is a fraction per cycle, 0 to below 1 (CODE V's default is 0.05).")
+        parts.append(f"IMP {float(min_improvement):.12g}")
     if error_function == "wavefront":
         parts.append("WFR Yes")
     elif error_function != "ray":
@@ -120,8 +126,11 @@ def _constraint_values(ops: Ops, constraints: list[dict]) -> list[dict]:
             row["status"] = "value not readable as a database item"
         elif isinstance(row["value"], (int, float)):
             v = float(row["value"])
-            tol = 1e-6 * max(1.0, abs(c["equals"])) if c["equals"] is not None else 0.0
             if c["equals"] is not None:
+                # AUT solves constraints with Lagrange multipliers to a small residual,
+                # typically a few parts in 1e5; judge equality at 1e-4 relative.
+                tol = EQUALITY_TOLERANCE * max(1.0, abs(c["equals"]))
+                row["deviation"] = float(f"{v - c['equals']:.6g}")
                 row["status"] = "met" if abs(v - c["equals"]) <= tol else f"off by {v - c['equals']:.6g}"
             else:
                 low_ok = c["min"] is None or v >= c["min"] - 1e-9
@@ -139,10 +148,33 @@ def _history(listing: str) -> list[float]:
     return [by_cycle[k] for k in sorted(by_cycle)]
 
 
+def _stop_reason(listing: str, history: list[float], cycles_limit: int | None) -> dict[str, Any]:
+    """Why AUT stopped (its closing message), and whether another run looks worthwhile."""
+    out: dict[str, Any] = {}
+    messages = re.findall(r"^\s*(\S[^\n]*\bAUTO\b[^\n]*?)\s*$", listing, re.M)
+    if messages:
+        out["stopped_because"] = messages[-1].strip()
+    gain = (history[-2] - history[-1]) / history[-2] if len(history) >= 2 and history[-2] else None
+    if gain is not None:
+        out["last_cycle_gain"] = round(gain, 4)
+    if "less than IMP" in out.get("stopped_because", "") and gain is not None and gain > 0.01:
+        out["hint"] = (f"AUT stopped on its improvement rule (cycles gaining under the IMP fraction, default 5%) "
+                       f"while the last cycle still gained {gain:.1%}. Run optimize again, or pass a smaller "
+                       "min_improvement.")
+    elif cycles_limit is not None and len(history) - 1 >= cycles_limit:
+        out["hint"] = "AUT used every allowed cycle; raise cycles to let it continue."
+    if m := list(re.finditer(r"Frozen Thickness Violations:\s*\n([^\n]*)", listing)):
+        found = re.findall(r"(M[nx]\s+[A-Z]{2}\s+S\w+)", m[-1].group(1))
+        if found:
+            out["thickness_violations"] = [" ".join(f.split()) for f in found]
+    return out
+
+
 def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[dict] | None,
           thickness_limits: dict | None, field_weights: list[float] | None, error_function: str,
-          cycles: int, release_solves: bool) -> dict:
-    command, normalised = build_command(constraints, thickness_limits, field_weights, error_function, cycles)
+          cycles: int, release_solves: bool, min_improvement: float | None = None) -> dict:
+    command, normalised = build_command(constraints, thickness_limits, field_weights, error_function, cycles,
+                                        min_improvement)
     if variables:
         r = edits.set_variables(engine, variables, release_solves)
         if not r["ok"]:
@@ -161,7 +193,7 @@ def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[d
         ops.cv.AsyncCommand(command)
         _last.clear()
         _last.update(command=command, constraints=normalised, before=before, snapshot=snap["label"],
-                     started=time.time())
+                     started=time.time(), cycles=int(cycles))
         return {"started": True, "command": command, "snapshot": snap["label"], "variable_count": len(varying)}
 
     return engine.with_ops(fn)
@@ -174,7 +206,7 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
     def fn(ops: Ops) -> dict:
         if ops.cv.IsExecutingCommand:
             return {"executing": True, "elapsed_s": round(time.time() - _last["started"], 1)}
-        text = listing if listing is not None else str(ops.cv.CommandOutput or "")
+        text = listing if listing is not None else engine.command_output()
         history = _history(text)
         after = {"variables": _variable_values(ops), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
         changes = {
@@ -191,11 +223,16 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
             "variables": changes,
             "constraints": _constraint_values(ops, _last["constraints"]),
             "efl": {"before": _last["before"]["efl"], "after": after["efl"]},
-            "note": f"Undo with restore_snapshot('{_last['snapshot']}').",
+            **_stop_reason(text, history, _last.get("cycles")),
+            "note": f"Undo with restore_snapshot('{_last['snapshot']}'). Equality constraints count as met within "
+                    f"{EQUALITY_TOLERANCE:g} relative; each row gives its deviation.",
         }
         unmet = [c for c in out["constraints"] if c.get("status") not in ("met", "value not readable as a database item")]
         if unmet:
             out["warning"] = f"{len(unmet)} constraint(s) not met."
+        if out.get("thickness_violations"):
+            out["warning"] = (out.get("warning", "") + " " if out.get("warning") else "") + \
+                "AUT reported thickness limit violations: " + ", ".join(out["thickness_violations"]) + "."
         if not history:
             out["listing_tail"] = text[-1500:]
         return out

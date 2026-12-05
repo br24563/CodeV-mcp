@@ -143,3 +143,27 @@ def test_surface_table_survives_an_unavailable_semi_diameter(make_engine, monkey
     assert [row["radius"] for row in r["surfaces"]][1:3] == [20.0, -20.0]
     assert all(row["semi_diameter"] is None for row in r["surfaces"])
     assert set(r["semi_diameter_unavailable"]) == {"0", "1", "2", "3"}
+
+
+def test_a_held_back_warning_stays_with_its_own_call(make_engine):
+    # CODE V delivers a call's last event only on the next request; the engine
+    # makes that request before collecting, so the warning is not one call late.
+    eng, _ = make_engine()
+    first = eng.command("WARNLATE")
+    assert first["warnings"] == ["Warning: first", "Warning: held back"]
+    assert eng.evaluate("(EFL)")["warnings"] == []
+
+
+def test_a_finished_listing_survives_later_calls_and_is_replaced_by_the_next(make_engine):
+    # Evaluating clears CommandOutput in CODE V; the engine keeps the finished listing.
+    eng, factory = make_engine()
+    eng.start()
+    factory.last.async_text = "first listing"
+    eng.async_start("aut; go")
+    assert _wait(lambda: not eng.async_poll(100).get("executing"))
+    eng.evaluate("(EFL)")
+    assert eng.with_cv(lambda cv: {"text": eng.command_output()})["text"] == "first listing"
+    factory.last.async_text = "second listing"
+    eng.async_start("aut; go")
+    assert _wait(lambda: not eng.async_poll(100).get("executing"))
+    assert eng.async_poll(10)["output"] == "second listing"

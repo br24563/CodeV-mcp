@@ -96,6 +96,27 @@ def main() -> int:
         # 7. get_optimization_result repeats the last result.
         again = server.get_optimization_result()
         check("get_optimization_result returns the last run", again["ok"] and again["command"] == z["command"], again)
+
+        # 8. The double Gauss (trial lens): equality within tolerance, AUT's stop reason.
+        server.open_lens("cv_lens:dbgauss")
+        g = server.optimize(constraints=[Constraint(quantity="EFL", equals=100)], cycles=40)
+        gefl = next((c for c in g.get("constraints", []) if c["quantity"] == "EFL"), {})
+        check("EFL held to 1e-4 counts as met, with its deviation", gefl.get("status") == "met" and "deviation" in gefl
+              and "constraint(s) not met" not in g.get("warning", ""), gefl)
+        check("AUT's stop reason is reported", "AUTO" in g.get("stopped_because", ""), g.get("stopped_because"))
+        print(f"     stopped: {g.get('stopped_because')}; last gain {g.get('last_cycle_gain')}; "
+              f"hint: {g.get('hint')}; violations: {g.get('thickness_violations')}")
+        g2 = server.optimize(cycles=40, min_improvement=0.005)
+        check("a smaller min_improvement runs more cycles", g2["ok"] and "IMP 0.005" in g2["command"]
+              and g2["history"]["cycles"] >= g["history"]["cycles"], g2.get("history"))
+
+        # 9. Warnings stay with the call that caused them (CODE V hands over the last one late).
+        server.restore_snapshot(g["snapshot"])
+        wf = server.get_wavefront_error()
+        spot = server.get_rms_spot()
+        psf = [w for w in spot["warnings"] if "energy levels" in w]
+        check("no PSF warning leaks into the next tool", not psf, spot["warnings"])
+        print(f"     wavefront call carried {sum('energy levels' in w for w in wf['warnings'])} PSF warnings")
     finally:
         server.engine.shutdown()
         server.engine.stop()

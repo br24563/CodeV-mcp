@@ -1,0 +1,23 @@
+---
+name: codev-design-review
+description: Review a CODE V lens through the codev tools - first-order data, image quality, aberration balance, manufacturability. Use when asked to review, assess, critique or summarise a lens design, or before changing a design you have not yet seen.
+---
+
+# CODE V design review
+
+A review ends in a short written verdict: what the lens is, how well it performs against what it is for, what limits it, and what to try next. Every number in it comes from a tool result, never from memory of similar designs.
+
+## Steps
+
+1. **Identify the lens.** `get_system_summary`, `get_system_data` and `get_surface_table`. Done when you can state the focal length, f-number or NA, field, wavelengths, element count, glasses and stop position, and whether the object is at infinity.
+2. **Look at it.** `plot` with `layout`. Note element shapes, edge and centre thicknesses, air gaps, vignetting and any ray clipping. Done when you have checked each element for a knife edge, a thin edge or a thick slab.
+3. **Measure image quality** on every field: `get_wavefront_error` (with `best_focus` too, so a pure focus error shows up), `get_rms_spot`, and `get_mtf` at frequencies that suit the use (from the user, or ask; for a sensor, its Nyquist and half-Nyquist). Done when you have per-field numbers and know whether each field is diffraction-limited (Strehl at least 0.8, or about 0.07 waves RMS).
+4. **Find the limiting aberrations.** `get_field_aberrations` for distortion, field curvature and astigmatism; `plot` with `ray_fan` for spherical, coma and colour. Done when you can name the aberration that limits the worst field, with its number.
+5. **Check manufacturability** from the surface table: steep surfaces, tight edges, discontinued or costly glasses (`lookup_glass` gives availability and catalogue status). If the user cares about as-built performance, use the `codev-tolerancing` skill.
+6. **Write the verdict**: the lens in one line, a per-field table (wavefront RMS, Strehl, spot, MTF), the limiting aberration and its cause, manufacturing concerns, and two or three concrete next moves (which variable, which constraint, which glass).
+
+## Reference
+
+- Every tool returns `ok`, `errors` and `warnings`. A warning about a discontinued glass or an undefined aperture belongs in the review.
+- Surface 0 is the object, the last surface the image. Negative focus values in `get_field_aberrations` lie in front of the image surface; read its `sign_convention`.
+- A review changes nothing. If the user wants changes afterwards, `save_snapshot` first.
