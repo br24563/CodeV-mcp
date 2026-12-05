@@ -1,0 +1,48 @@
+{
+  "name": "codev-mcp",
+  "displayName": "codev-mcp for CODE V",
+  "version": "0.1.0",
+  "description": "Unofficial: lets Claude drive your licensed CODE V install over COM, with lens-design skills. Windows only; needs CODE V and uv. Not affiliated with Synopsys.",
+  "author": { "name": "The CodeV-mcp Authors" },
+  "homepage": "https://github.com/br24563/CodeV-mcp",
+  "repository": "https://github.com/br24563/CodeV-mcp",
+  "license": "Apache-2.0",
+  "keywords": ["code-v", "optical-design", "lens-design", "mcp"],
+  "privacyPolicyUrl": "https://github.com/br24563/CodeV-mcp/blob/main/SECURITY.md",
+  "network": {
+    "hosts": ["pypi.org", "files.pythonhosted.org"]
+  },
+  "userConfig": {
+    "idle_minutes": {
+      "type": "number",
+      "title": "Idle timeout (minutes)",
+      "description": "Minutes without a tool call before CODE V is stopped to free the licence seat. 0 turns this off.",
+      "default": 20,
+      "min": 0
+    },
+    "data_folder": {
+      "type": "directory",
+      "title": "Data folder",
+      "description": "Where snapshots, plots and the reference data go. Leave blank for codev-mcp in your user folder. Not under AppData.",
+      "required": false
+    },
+    "codev_dir": {
+      "type": "directory",
+      "title": "CODE V install folder",
+      "description": "Used only to build the reference data. Leave blank to find it from CODE V's COM registration.",
+      "required": false
+    }
+  },
+  "mcpServers": {
+    "codev": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["codev-mcp==0.1.0"],
+      "env": {
+        "CODEV_IDLE_MINUTES": "${user_config.idle_minutes}",
+        "CODEV_MCP_DATA": "${user_config.data_folder}",
+        "CODEV_DIR": "${user_config.codev_dir}"
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "codev-mcp",
+  "owner": { "name": "The CodeV-mcp Authors" },
+  "metadata": {
+    "description": "codev-mcp for CODE V: an unofficial plugin that lets Claude drive your licensed CODE V install."
+  },
+  "plugins": [
+    {
+      "name": "codev-mcp",
+      "source": "./",
+      "description": "Unofficial: drive your licensed CODE V install over COM, with lens-design skills. Windows only; needs CODE V and uv."
+    }
+  ]
+}

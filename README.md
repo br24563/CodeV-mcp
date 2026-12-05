@@ -13,12 +13,50 @@ and a four-glass substitution study, and what the trial changed in the tools.
 What the agent can change, what Claude asks first, how the licence is used
 and what leaves your machine: [SECURITY.md](SECURITY.md).
 
-## Requirements
+codev-mcp is not made, endorsed or supported by Synopsys. CODE V is a
+trademark of Synopsys, Inc.
+
+## Install as a Claude Code plugin
+
+You need Windows, CODE V installed with its COM server registered (the
+installer does this), and [uv](https://docs.astral.sh/uv/), which fetches
+codev-mcp and a Python for it. No Python setup is needed. Install uv once:
+
+```powershell
+winget install astral-sh.uv
+```
+
+Then, in Claude Code:
+
+```
+/plugin install codev-mcp --marketplace br24563/CodeV-mcp
+```
+
+On older Claude Code versions, run `/plugin marketplace add br24563/CodeV-mcp`
+first, then `/plugin install codev-mcp@codev-mcp`.
+
+The plugin brings the server, pinned to a released version on PyPI, and four
+skills: design review, optimization loop, glass substitution and tolerancing.
+Its settings are the idle timeout, the data folder and the CODE V install
+folder (see [Configuration](#configuration)); leave the folders blank for the
+defaults. Then ask Claude to build the reference data (`build_reference_data`,
+a few minutes, no licence) so it can search the CODE V manual and glass
+catalogs. If something does not work, ask it to run `diagnose`.
+
+The plugin asks you before `run_command`, `start_long_command`, `save_lens`,
+`restore_snapshot` and `delete_snapshot`, the tools that can run any CODE V
+command, overwrite a file or discard work. It does this with a hook, because a
+plugin cannot ship permission rules, so the prompt appears even where your own
+rules would allow the tool. If you would rather not be asked, register the
+server yourself (below) and write your own rules. The plugin's tools are named
+`mcp__plugin_codev-mcp_codev__<tool>`.
+
+## Install from source
+
+Requirements:
 
 - Windows with CODE V installed and its COM server registered (the installer does this)
 - Python 3.11+
-
-## Install
 
 ```powershell
 py -3.12 -m venv .venv
@@ -172,6 +210,14 @@ fan, field curves, spot) go through `GRA` and `GCV`; charts (MTF, PSF) through
 paths are kept short and relative to the starting directory.
 
 ## Register with Claude Code
+
+Without the plugin, register the published package (needs uv):
+
+```powershell
+claude mcp add codev -- uvx codev-mcp==0.1.0
+```
+
+or a source checkout:
 
 ```powershell
 claude mcp add codev -- C:\full\path\to\.venv\Scripts\python.exe -m codev_mcp

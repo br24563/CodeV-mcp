@@ -1,6 +1,7 @@
 name: Release
 
-# Publishes to PyPI when a version tag (v0.1.0, ...) is pushed, using PyPI
+# Publishes to PyPI, then to the MCP Registry (registry.yml), when a version
+# tag (v0.1.0, ...) is pushed, using PyPI
 # trusted publishing: no API token is stored in the repository. It does
 # nothing until the project is linked on PyPI (Your account > Publishing >
 # add a pending publisher: owner br24563, repository CodeV-mcp, workflow
@@ -16,8 +17,18 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: Version from the tag
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # No end anchor: the Windows checkout may have CRLF line endings.
+          grep -q "^version = \"$version\"" pyproject.toml || { echo "tag $GITHUB_REF_NAME does not match pyproject.toml"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -47,3 +58,12 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  registry:
+    needs: [build, publish]
+    uses: ./.github/workflows/registry.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      version: ${{ needs.build.outputs.version }}

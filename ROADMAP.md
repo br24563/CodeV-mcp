@@ -37,7 +37,7 @@ Works reliably on other lenses and other machines.
 - [x] GitHub Actions running the unit tests on every push.
 - [x] MCP tool annotations (read-only, destructive, idempotent hints).
 - [x] Packaging ready for PyPI; publishing itself still to do.
-- [ ] Publish to PyPI (trusted publishing from a release tag); done as the
+- [x] Publish to PyPI (trusted publishing from a release tag): 0.1.0, as the
       first step of Phase 3.
 - [x] `codev-mcp-doctor`: checks install, COM registration, AppData
       redirection, data folder, reference data, leftover processes, and
@@ -90,31 +90,31 @@ decisions in [docs/adr/](docs/adr/). Order:
   Claude Code plugin marketplace and the MCP Registry. Two findings changed
   the plan: the directory no longer accepts `.mcpb` submissions, and plugins
   cannot ship permission rules.
-- [ ] Publish 0.1.0 to PyPI (the Phase 1 item), with an `mcp-name` line in
+- [x] Publish 0.1.0 to PyPI (the Phase 1 item), with an `mcp-name` line in
   the README for the Registry's ownership check.
 - [ ] MCP Registry listing as `io.github.br24563/codev-mcp`, published from
   the release workflow.
-- [ ] Claude Code plugin `codev-mcp` (server key `codev`), with this
+- [x] Claude Code plugin `codev-mcp` (server key `codev`), with this
   repository as its marketplace: server through a pinned `uvx`, the skills,
   and a `PreToolUse` ask hook in place of the ask rules
   ([ADR 0001](docs/adr/0001-plugin-asks-through-a-hook.md)). Its one
-  prerequisite is `uv`.
+  prerequisite is `uv`. pywin32 works when uv installs it.
 - [ ] Desktop Extension (`.mcpb`, `server.type: "uv"`), Windows-only,
   attached to each GitHub release and added to the Registry listing, not
   submitted to the directory
   ([ADR 0002](docs/adr/0002-desktop-extension-outside-the-directory.md)).
   It relies on Claude Desktop's own tool approval. A PyInstaller binary is
   the fallback if pywin32 does not work when installed by `uv`.
-- [ ] Settings in every channel: idle timeout, data folder, and an optional
+- [x] Settings in every channel: idle timeout, data folder, and an optional
   CODE V install folder for the reference build
   ([ADR 0003](docs/adr/0003-no-codev-path-setting.md)).
-- [ ] No terminal steps: `build_reference_data` and `diagnose` tools.
+- [x] No terminal steps: `build_reference_data` and `diagnose` tools.
 - [ ] Licence seat on disconnect: measure whether a server ended 300 ms after
   disconnect leaves CODE V holding a seat; if so, end orphaned CODE V
   processes on the next start.
 - [ ] One `v*` tag publishes PyPI, the `.mcpb` and the Registry listing, with
   versions in lockstep.
-- [ ] `SECURITY.md`: what the agent can change, what is asked first, licence
+- [x] `SECURITY.md`: what the agent can change, what is asked first, licence
   seats, that nothing leaves the machine except tool results Claude sees,
   and how to report a vulnerability.
 - [ ] README rewritten as the documentation page, around the channels.

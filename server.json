@@ -1,0 +1,48 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.br24563/codev-mcp",
+  "title": "codev-mcp for CODE V",
+  "description": "Unofficial: drive your licensed CODE V install over COM (Windows only, CODE V required)",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/br24563/CodeV-mcp",
+  "repository": {
+    "url": "https://github.com/br24563/CodeV-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "codev-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "CODEV_IDLE_MINUTES",
+          "description": "Minutes without a tool call before CODE V is stopped to free the licence seat (0 turns this off)",
+          "format": "number",
+          "default": "20",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "CODEV_MCP_DATA",
+          "description": "Folder for snapshots, plots and reference data (default %USERPROFILE%\\codev-mcp; not under AppData)",
+          "format": "filepath",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "CODEV_DIR",
+          "description": "CODE V install folder, used only to build the reference data (default: from the COM registration)",
+          "format": "filepath",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

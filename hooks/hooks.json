@@ -1,0 +1,16 @@
+{
+  "description": "Ask before codev tools that run arbitrary CODE V commands, overwrite files or discard work (see SECURITY.md).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_codev-mcp_codev__(run_command|start_long_command|save_lens|restore_snapshot|delete_snapshot)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"codev-mcp asks before tools that can run any CODE V command, overwrite a file or discard work.\"}}'"
+          }
+        ]
+      }
+    ]
+  }
+}
