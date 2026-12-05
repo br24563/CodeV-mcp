@@ -33,6 +33,7 @@ KINDS: dict[str, tuple[str, str, str]] = {
     "psf": ("chart", "PSF", "point spread function, one image per field"),
 }
 KEEP_FILES = 60
+MAX_GRA_PATH = 78  # CODE V cut "...-layout.plt" to "...-layout.p" at about 80 characters
 
 
 def _dir(engine: CodeVEngine) -> Path:
@@ -81,8 +82,17 @@ def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int
     folder = _dir(engine)
     stem = f"{time.strftime('%m%d%H%M%S')}{int(time.time() * 1000) % 1000:03d}-{kind}"
     # CODE V truncates GRA file names beyond about 80 characters, so pass
-    # short paths relative to its starting directory, not absolute ones.
-    rel = os.path.join("plots", stem)
+    # short paths relative to its starting directory, not absolute ones. An
+    # attached window has its own working folder, so there the path must be
+    # absolute, and it has to fit.
+    if engine.mode == "attached":
+        rel = str(folder / stem)
+        if len(rel) + 4 > MAX_GRA_PATH:
+            return {"ok": False, "error_detail": f"The plot folder path is too long for CODE V while attached to a "
+                    f"window ({len(rel) + 4} characters; CODE V truncates beyond {MAX_GRA_PATH}). Set "
+                    "CODEV_START_DIR to a shorter folder, or detach to plot from a background session."}
+    else:
+        rel = os.path.join("plots", stem)
 
     def fn(ops: Ops) -> dict:
         errors: list[str] = []

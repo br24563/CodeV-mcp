@@ -46,6 +46,9 @@ For image quality prefer `get_rms_spot`, `get_wavefront_error`, `get_mtf` and
 `get_field_aberrations` (distortion and field curves),
 which return numbers, over parsing listing text from SPO, WAV or MTF.
 
+To work in the user's own CODE V window (they see every step), call `attach_to_window`;
+`detach_from_window` ends the connection and leaves the window open.
+
 CODE V is stopped after a period without tool calls to free the licence seat
 (see `session_status`); the next call restarts it and restores the lens. If a
 result carries `session_notice`, read it.
@@ -96,6 +99,8 @@ def session_status() -> dict[str, Any]:
     """
     return {
         "ok": True,
+        "mode": engine.mode,
+        "attached_window": engine.attached_window,
         "running": engine.running,
         "progid": engine.progid,
         "starting_directory": engine.start_dir,
@@ -115,8 +120,33 @@ def start_session() -> dict[str, Any]:
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def stop_session() -> dict[str, Any]:
-    """Stop CODE V and release the licence. Unsaved lens changes are lost."""
+    """Stop the background CODE V session and release the licence (unsaved lens changes are lost).
+
+    While attached to a window, this only ends the connection; the window stays open.
+    """
     return engine.stop()
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
+def attach_to_window(pid: int = 0) -> dict[str, Any]:
+    """Drive an open CODE V window instead of a hidden background session.
+
+    `pid` is the window's PID UI (shown by `eva (pid ui)` in its command
+    window); 0 attaches to the first open window. Every tool then acts on
+    that window and its current lens, so the user sees each command run, and
+    the window's own version and licence are used. Refused while a background
+    session is running (stop it first). The idle timeout does not apply.
+    detach_from_window (or stop_session) ends the connection and leaves the
+    window open.
+    """
+    return engine.attach(pid)
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
+def detach_from_window() -> dict[str, Any]:
+    """End the connection to the attached CODE V window. The window stays open; later tool calls
+    use a background session again."""
+    return engine.detach()
 
 
 # -- commands and values ----------------------------------------------------

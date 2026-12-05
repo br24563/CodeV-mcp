@@ -114,10 +114,19 @@ class CodeVEngine:
         start_dir: str | None = None,
         idle_seconds: float | None | str = "env",
         com_factory: Callable[[type], Any] | None = None,
+        locator_factory: Callable[[int, type], Any] | None = None,
     ) -> None:
         # com_factory replaces win32com in tests: it is called with the event
         # handler class and returns an object that behaves like CodeV.Application.
+        # locator_factory does the same for attaching to an open window: called
+        # with the window's PID UI (0 = first window) and the handler class.
         self._com_factory = com_factory
+        self._locator_factory = locator_factory
+        # "background": a hidden session this server starts and stops.
+        # "attached": the user's own CODE V window, reached through CVLocator.
+        self.mode = "background"
+        self.attached_window: dict | None = None
+        self._sink: Any = None
         self.progid = progid or os.environ.get("CODEV_PROGID") or DEFAULT_PROGID
         self.start_dir = start_dir or os.environ.get("CODEV_START_DIR") or default_start_dir()
         self._cv: Any = None
@@ -163,6 +172,12 @@ class CodeVEngine:
             if self._notice:
                 result["session_notice"] = self._notice
                 self._notice = None
+            if self.mode == "attached" and "exception" in result and _looks_disconnected(result["exception"]):
+                # The user closed the window (or CODE V went away): say so plainly.
+                self._cv = None
+                result["error_detail"] = ("The attached CODE V window has closed or stopped responding. "
+                                          "Call attach_to_window again, or detach_from_window to go back to a "
+                                          "background session.")
             self._last_activity = time.monotonic()
             return result
 
@@ -187,6 +202,8 @@ class CodeVEngine:
 
     def _idle_stop(self) -> None:
         """Runs on the COM thread, so it cannot overlap a tool call."""
+        if self.mode == "attached":
+            return  # the seat belongs to the user's window, not to this server
         idle = time.monotonic() - self._last_activity
         if self._cv is None or self.idle_seconds is None or idle < self.idle_seconds:
             return
@@ -239,6 +256,11 @@ class CodeVEngine:
         """Start CODE V if needed. Call only from the COM thread."""
         if self._cv is not None:
             return
+        if self.mode == "attached":
+            # Never start a hidden session behind the user's back while they
+            # expect their window to be driven.
+            raise RuntimeError("The attached CODE V window is no longer connected. Call attach_to_window "
+                               "again, or detach_from_window to go back to a background session.")
         os.makedirs(self.start_dir, exist_ok=True)
         before = procs.pids("cvgui.exe") if self._com_factory is None else set()
         cv = None
@@ -337,6 +359,8 @@ class CodeVEngine:
     def stop(self) -> dict:
         def fn() -> dict:
             self._idle_label = None  # an explicit stop means "do not bring it back"
+            if self.mode == "attached":
+                return self._detach()
             if self._cv is None:
                 return {"stopped": False, "note": "No session was running."}
             try:
@@ -344,6 +368,85 @@ class CodeVEngine:
             finally:
                 self._cv = None
             return {"stopped": True}
+
+        return self._run(fn)
+
+    # -- attaching to the user's CODE V window -------------------------------
+
+    def attach(self, pid: int = 0) -> dict:
+        """Connect to an open CODE V window (PID UI; 0 = the first window).
+
+        All tools then act on that window, so the user sees each command run.
+        Ending the connection (detach) leaves the window open: in this mode
+        StopCodeV only ends the COM connection, as CODE V's interactive-COM
+        examples rely on.
+        """
+
+        def fn() -> dict:
+            if self.mode == "background" and self._cv is not None:
+                return {"ok": False, "error_detail": "A background CODE V session is running. Its lens would be "
+                        "lost; save_snapshot if needed, then stop_session, then attach."}
+            if self.mode == "attached" and self._cv is not None:
+                if pid in (0, (self.attached_window or {}).get("pid")):
+                    return {"attached": True, "already": True, "window": self.attached_window}
+                self._detach()
+            cv = None
+            try:
+                if self._locator_factory is not None:
+                    cv = self._locator_factory(int(pid), _make_handler(self._log))
+                else:
+                    import win32com.client as wc
+
+                    cv = wc.Dispatch("CVLocator.Locator").GETCVAPI(int(pid))
+                if cv is None:
+                    return {"ok": False, "error_detail": "No CODE V window found" + (f" with PID UI {pid}" if pid else "")
+                            + ". Open CODE V, or check the PID UI with 'eva (pid ui)' in its command window."}
+                cv.MaxTextBufferSize = 4_000_000
+                cv.StartCodeV()
+                if self._locator_factory is None:
+                    import win32com.client as wc
+
+                    self._sink = wc.WithEvents(cv, _make_handler(self._log))
+                self._events_attached = True
+                window = {"pid": int(cv.EvaluateExpression("(PID UI)")), "version": str(cv.EvaluateExpression("(CVV)")),
+                          "lens": str(cv.EvaluateExpression("(TIT)"))}
+            except Exception:
+                if cv is not None:
+                    try:
+                        cv.StopCodeV()  # ends the connection only; the window stays open
+                    except Exception:
+                        pass
+                self._sink = None
+                raise
+            self._cv = cv
+            self.mode = "attached"
+            self.attached_window = window
+            return {"attached": True, "window": window,
+                    "note": "Tools now act on this CODE V window; detach_from_window ends the connection and leaves "
+                    "the window open. The idle timeout does not apply while attached."}
+
+        return self._run(fn)
+
+    def _detach(self) -> dict:
+        """End the connection to the attached window (COM thread). The window stays open."""
+        window = self.attached_window
+        try:
+            if self._cv is not None:
+                self._cv.StopCodeV()
+        except Exception:
+            pass
+        finally:
+            self._cv = None
+            self._sink = None
+            self.mode = "background"
+            self.attached_window = None
+        return {"detached": True, "window": window, "note": "The CODE V window stays open."}
+
+    def detach(self) -> dict:
+        def fn() -> dict:
+            if self.mode != "attached":
+                return {"detached": False, "note": "Not attached to a CODE V window."}
+            return self._detach()
 
         return self._run(fn)
 
@@ -528,6 +631,12 @@ class Ops:
         w0 = len(self._log.warnings)
         value = self.eva(expression)
         return value, self._log.discard_warnings(w0, warning) > 0
+
+
+def _looks_disconnected(text: str) -> bool:
+    """COM errors that mean the server process is gone (RPC unavailable, call failed)."""
+    return any(code in text for code in ("-2147023174", "-2147023170", "-2147417848", "RPC server is unavailable",
+                                         "remote procedure call failed", "object invoked has disconnected"))
 
 
 def _coerce(value: Any) -> Any:

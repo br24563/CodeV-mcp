@@ -26,7 +26,7 @@ def tools():
 
 
 def test_tool_count(tools):
-    assert len(tools) == 38
+    assert len(tools) == 40
 
 
 def test_every_tool_is_annotated(tools):

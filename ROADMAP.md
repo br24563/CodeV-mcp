@@ -60,8 +60,9 @@ Covers a designer's main workflow without raw commands.
   fields change and object-space settings refused for an object at infinity.
 - Aspheres and zoom.
 - Tolerancing: sensitivities, Monte Carlo, compensators.
-- Interactive mode: attach to the user's open CODE V GUI (CODE V supports this
-  through its COM launcher), so they see the agent work.
+- [x] Interactive mode (`attach_to_window`, `detach_from_window`): drive the
+  user's open CODE V window through CVLocator, with events captured as in a
+  background session; detaching leaves the window open.
 - Skills: design review, optimization loop, glass substitution, tolerancing.
 
 **Done when** a second trial covering optimization, a glass change and a

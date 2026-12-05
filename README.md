@@ -88,6 +88,9 @@ them on every push. The live checks below drive a real CODE V.
   zoom, afocal, finite-object, mirror, aspheric and decentered systems, and
   checks the results make sense. `--sweep` runs the read-only tools on every
   sample lens in the install.
+- `attach_test PID_UI` drives an open CODE V window through the tools (open,
+  edit, analyse, plot, optimize, snapshot), then checks that detaching leaves
+  it open. Use a window you do not mind being changed.
 - `sysdata_test` reads and changes fields, wavelengths and the aperture on
   an infinite-object and a finite-object lens, including the refusals.
 - `optimize_test` runs `optimize` on the Cooke triplet and a zoom lens:
@@ -119,6 +122,23 @@ with at most a warning. The edit tools guard against this:
   fields, so `set_fields` recomputes them (`SET VIG`) unless told otherwise.
 - Object-space settings on an object at infinity (object heights, object NA)
   are accepted by CODE V but meaningless, so they are refused.
+
+## Working in your own CODE V window
+
+By default the server runs its own hidden CODE V session. `attach_to_window`
+connects it to a CODE V window you have open instead, through CODE V's
+interactive COM (CVLocator), so you watch every command and edit happen in
+that window, on its current lens. Give the window's PID UI (`eva (pid ui)` in
+its command window), or 0 for the first open window.
+
+- The window's own CODE V version and licence are used, and the server takes
+  no extra licence seat; the idle timeout does not apply.
+- `detach_from_window`, or `stop_session` while attached, ends the connection
+  and leaves the window open (in this mode `StopCodeV` only disconnects, as
+  CODE V's interactive-COM examples rely on).
+- Attaching is refused while a background session is running, so its lens is
+  not lost silently. If you close the window, tools say so instead of
+  starting a hidden session.
 
 ## Snapshots and plots
 
@@ -197,6 +217,7 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 
 | Tool | Purpose |
 |---|---|
+| `attach_to_window` / `detach_from_window` | Drive your open CODE V window instead of a background session; detaching leaves it open |
 | `session_status` | Is a session running (never starts one) |
 | `start_session` / `stop_session` | Take and release the licence |
 | `run_command` | Run command-line text, return the listing |
