@@ -15,6 +15,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import analyses, edits, plots, reference, snapshots, sysdata
+from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine
 
@@ -31,6 +32,7 @@ read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
 Surface 0 is the object and the last surface is the image.
 
 To optimize, use `optimize` with structured constraints rather than raw AUT text.
+For tolerance sensitivity and expected as-built performance, use `tolerance_analysis` (TOR).
 Read and change fields, wavelengths and the aperture with `get_system_data`, `set_fields`,
 `set_wavelengths` and `set_aperture`.
 To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
@@ -662,6 +664,33 @@ def optimize(
 def get_optimization_result() -> dict[str, Any]:
     """Result of the last optimize run: still executing, or the full report as optimize returns it."""
     return optimizer.result(engine)
+
+
+# -- tolerancing ---------------------------------------------------------------
+
+
+@mcp.tool(annotations=_read_only())
+def tolerance_analysis(
+    criterion: Literal["rms", "mtf"] = "rms",
+    frequency: float | None = None,
+    azimuth: Literal["tan", "rad"] = "tan",
+    top: int = 10,
+    wait_s: float = 300.0,
+) -> dict[str, Any]:
+    """Tolerance sensitivity and expected as-built performance, from CODE V's TOR.
+
+    `criterion` "rms" (polychromatic RMS wavefront, waves) or "mtf" (needs
+    `frequency` in cycles/mm and `azimuth`). Uses the tolerances and
+    compensators defined in the lens, or TOR's built-in budget and the back
+    focus compensator when none are defined. Does not change the lens.
+
+    Per field: nominal value, probable change, cumulative probability table
+    (50/84.1/97.7/99.9%), the value with tolerances at 97.7%
+    (`with_tolerances_97_7`), compensator range, and the `top` tolerances
+    ranked by their effect (value, change for plus and minus errors,
+    compensator moves). Also names the worst field.
+    """
+    return tolerancing.run(engine, criterion, frequency, azimuth, top, wait_s)
 
 
 # -- long-running commands ----------------------------------------------------

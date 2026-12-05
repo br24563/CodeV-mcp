@@ -59,7 +59,12 @@ Covers a designer's main workflow without raw commands.
   `set_aperture`), confirmed by read-back, with vignetting recomputed when
   fields change and object-space settings refused for an object at infinity.
 - Aspheres and zoom.
-- Tolerancing: sensitivities, Monte Carlo, compensators.
+- Tolerancing:
+  - [x] Sensitivities and expected as-built performance (`tolerance_analysis`,
+    from TOR, on RMS wavefront or MTF), with TOR's default budget or the
+    lens's own tolerances and compensators.
+  - [ ] Setting tolerances and compensators through typed tools.
+  - [ ] Monte Carlo (TOLMONTE) for yield.
 - [x] Interactive mode (`attach_to_window`, `detach_from_window`): drive the
   user's open CODE V window through CVLocator, with events captured as in a
   background session; detaching leaves the window open.

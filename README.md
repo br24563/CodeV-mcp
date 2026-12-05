@@ -93,6 +93,9 @@ them on every push. The live checks below drive a real CODE V.
   it open. Use a window you do not mind being changed.
 - `sysdata_test` reads and changes fields, wavelengths and the aperture on
   an infinite-object and a finite-object lens, including the refusals.
+- `tolerance_test` runs `tolerance_analysis` on the Cooke triplet (RMS and
+  MTF), a zoom lens and a decentered mirror system, and checks that each
+  field's value with tolerances equals nominal plus probable change.
 - `optimize_test` runs `optimize` on the Cooke triplet and a zoom lens:
   constraints met, undo by snapshot, wavefront error function, and a
   constraint CODE V rejects (it is named, and the run is marked failed).
@@ -237,6 +240,7 @@ An ask rule still asks under `bypassPermissions`. In a headless run
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
+| `tolerance_analysis` | TOR on RMS wavefront or MTF: per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most |
 | `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights; reports the error function, per-cycle history, variables before and after, and whether each constraint was met |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `reference_status` | Whether the reference data is built and what it holds |
