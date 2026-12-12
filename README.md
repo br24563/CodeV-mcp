@@ -336,6 +336,12 @@ warns. Some failures also carry an older key (`error` or `exception`), but
   - `diagnose` shows which install COM resolves to, and `start_session`
     reports the version that answered.
   - After switching, rebuild the reference data.
+- **A call returned `timed_out`:** CODE V stopped answering. Each call has a
+  deadline (5 minutes, or a `run_command`'s own `timeout_s` plus 30 seconds).
+  When a background session misses it, codev-mcp ends that CODE V, which frees
+  the licence seat, and the next call starts a new session with no lens loaded:
+  bring your work back with `restore_snapshot` or `open_lens`. Your own
+  attached CODE V window is never ended; finish or cancel the command there.
 - **CODE V will not start from Claude Desktop, or snapshots go missing:** the
   data folder is probably under AppData; see [Settings](#settings).
 - **Anything else:** ask Claude to run `diagnose`, and

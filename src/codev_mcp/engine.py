@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Any, Callable
 
 from codev_mcp import orphans, procs, settings  # noqa: E402
@@ -28,6 +29,14 @@ from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F4
 
 DEFAULT_PROGID = "CodeV.Application"
 MAX_OUTPUT_CHARS = 20_000
+# A call that has not answered by then is treated as hung (see _missed_deadline).
+# Long runs (optimization, TOR, Monte Carlo) go through async_start/async_poll,
+# whose calls each return in seconds, so this is generous for everything else.
+DEFAULT_CALL_DEADLINE_S = 300.0
+# run_command's own timeout_s plus this, so CODE V's CommandTimeout fires first.
+COMMAND_DEADLINE_GRACE_S = 30.0
+# After ending a hung CODE V, how long to let the stuck call fail and return.
+UNWIND_S = 30.0
 
 
 class _EventLog:
@@ -111,6 +120,8 @@ class CodeVEngine:
         idle_seconds: float | None | str = "env",
         com_factory: Callable[[type], Any] | None = None,
         locator_factory: Callable[[int, type], Any] | None = None,
+        call_deadline_s: float = DEFAULT_CALL_DEADLINE_S,
+        kill_codev: Callable[[Any, set[int]], None] | None = None,
     ) -> None:
         # com_factory replaces win32com in tests: it is called with the event
         # handler class and returns an object that behaves like CodeV.Application.
@@ -118,6 +129,10 @@ class CodeVEngine:
         # with the window's PID UI (0 = first window) and the handler class.
         self._com_factory = com_factory
         self._locator_factory = locator_factory
+        # kill_codev(cv, pids) ends a hung background CODE V; tests replace it.
+        self.call_deadline_s = call_deadline_s
+        self._kill_codev = kill_codev or _end_processes
+        self._codev_pids: set[int] = set()  # the cvgui.exe processes this session started
         # "background": a hidden session this server starts and stops.
         # "attached": the user's own CODE V window, reached through CVLocator.
         self.mode = "background"
@@ -186,8 +201,12 @@ class CodeVEngine:
         live = str(self._cv.CommandOutput or "") if self._cv is not None else ""
         return live or self._last_output or ""
 
-    def _run(self, fn: Callable[[], dict]) -> dict:
-        """Run ``fn`` on the COM thread and attach the events it produced."""
+    def _run(self, fn: Callable[[], dict], deadline: float | None = None) -> dict:
+        """Run ``fn`` on the COM thread and attach the events it produced.
+
+        If it has not answered within ``deadline`` seconds (default
+        ``call_deadline_s``), see ``_missed_deadline``.
+        """
 
         def call() -> dict:
             self._log.drain()
@@ -222,7 +241,51 @@ class CodeVEngine:
             self._last_activity = time.monotonic()
             return result
 
-        return self._pool.submit(call).result()
+        deadline = deadline or self.call_deadline_s
+        future = self._pool.submit(call)
+        try:
+            return future.result(timeout=deadline)
+        except FuturesTimeout:
+            return self._missed_deadline(future, deadline)
+
+    def _missed_deadline(self, future: Any, deadline: float) -> dict:
+        """A call that has not answered. Runs on the caller's thread, not the COM thread.
+
+        A COM call into CODE V cannot be interrupted from Python. For a
+        background session, ending the CODE V processes it started makes the
+        call fail and frees the licence seat; the next call starts a new
+        session. The user's own attached window is never ended.
+        """
+        seconds = f"{deadline:g}"
+        if self.mode == "attached":
+            return {"ok": False, "timed_out": True, "error_detail": (
+                f"The attached CODE V window did not answer within {seconds} s. codev-mcp does not stop your window: "
+                "finish or cancel the command in CODE V. Later calls wait until it answers; detach_from_window ends "
+                "the connection.")}
+        cv, pids = self._cv, set(self._codev_pids)
+        self._cv = None  # the next call starts a new session
+        self._last_output = None
+        self._codev_pids = set()
+        self._idle_label = None
+        if self._com_factory is None:
+            orphans.clear()
+        try:
+            self._kill_codev(cv, pids)
+        except Exception:
+            pass
+        try:
+            future.result(timeout=UNWIND_S)  # the stuck call fails once CODE V is gone
+        except Exception:
+            pass
+        if not future.done():
+            # Still stuck: leave that thread behind and give later calls a new one.
+            self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="codev-com",
+                                            initializer=self._init_thread)
+        self._last_activity = time.monotonic()
+        return {"ok": False, "timed_out": True, "session_restarted": True, "error_detail": (
+            f"CODE V did not answer within {seconds} s, so codev-mcp ended it to free the server and the licence "
+            "seat. The lens in that session is lost and the next call starts a new session: restore your work with "
+            "restore_snapshot (list_snapshots shows the saved ones) or open_lens.")}
 
     # -- idle timeout ------------------------------------------------------
 
@@ -344,7 +407,8 @@ class CodeVEngine:
             raise
         self._cv = cv
         if self._com_factory is None:
-            orphans.record(procs.pids("cvgui.exe") - before)
+            self._codev_pids = procs.pids("cvgui.exe") - before
+            orphans.record(self._codev_pids)
         if reaped:
             self._orphans_ended = reaped
         self._start_watchdog()
@@ -508,12 +572,19 @@ class CodeVEngine:
     def command(self, command: str, timeout_s: float | None = None) -> dict:
         def fn() -> dict:
             self._ensure_started()
+            cv = self._cv
+            previous = cv.CommandTimeout
             if timeout_s:
-                self._cv.CommandTimeout = int(timeout_s * 1000)
-            output, clipped = _clip(self._cv.Command(command))
+                cv.CommandTimeout = int(timeout_s * 1000)
+            try:
+                output, clipped = _clip(cv.Command(command))
+            finally:
+                if timeout_s:
+                    cv.CommandTimeout = previous  # CODE V keeps it for later calls otherwise
             return {"command": command, "output": output, "output_truncated": clipped}
 
-        return self._run(fn)
+        deadline = max(self.call_deadline_s, timeout_s + COMMAND_DEADLINE_GRACE_S) if timeout_s else None
+        return self._run(fn, deadline)
 
     def evaluate(self, expression: str) -> dict:
         def fn() -> dict:
@@ -684,6 +755,12 @@ class Ops:
         w0 = len(self._log.warnings)
         value = self.eva(expression)
         return value, self._log.discard_warnings(w0, warning) > 0
+
+
+def _end_processes(cv: Any, pids: set[int]) -> None:
+    """End the CODE V processes a background session started (see procs.py)."""
+    for pid in pids:
+        procs.terminate_tree(pid)
 
 
 def _looks_disconnected(text: str) -> bool:

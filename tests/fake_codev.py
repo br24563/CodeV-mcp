@@ -8,6 +8,8 @@ edit logic can be tested without CODE V or a licence:
 - reading a clear aperture that is not defined returns 0 plus a warning
 - StartCodeV can fail, and a licence failure shows up on the first evaluate
 - canned listing text (LIS, FIE) can be supplied per command
+- ``HANG`` blocks until ``killed`` is set (as ending the process would), then
+  fails like a COM call to a dead server; ``SLOW`` takes a moment and succeeds
 
 Everything here is synthetic; nothing is taken from a CODE V installation.
 """
@@ -15,6 +17,7 @@ Everything here is synthetic; nothing is taken from a CODE V installation.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any
 
@@ -41,6 +44,8 @@ class FakeCodeV:
         self.started = False
         self.stopped = False
         self.commands: list[str] = []
+        self.timeouts_seen: list[int] = []  # CommandTimeout as each Command ran
+        self.killed = threading.Event()  # set by a test's stand-in for ending the process
         self.outputs: dict[str, str] = {}
         self.values: dict[str, Any] = {}  # extra database items, keyed by upper-case expression
         self.async_text: str | None = None  # listing an AsyncCommand produces
@@ -244,7 +249,14 @@ class FakeCodeV:
     def Command(self, text: str) -> str:  # noqa: N802
         self._release_held()
         self.commands.append(text)
+        self.timeouts_seen.append(self.CommandTimeout)
         up = text.strip().upper()
+        if up == "HANG":
+            self.killed.wait(30)
+            raise OSError("(-2147023170, 'The remote procedure call failed.', None, None)")
+        if up == "SLOW":
+            time.sleep(1.5)
+            return "Command End:\r\n"
         if up == "WARNLATE":
             # Like CODE V: the call's last warning is held until the next request.
             self._events.OnCodeVWarning("Warning: first")

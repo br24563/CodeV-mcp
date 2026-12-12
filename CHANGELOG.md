@@ -14,6 +14,14 @@ described in the README's Support section.
 - The Desktop extension's description says that the manual and glass tools
   start off, and why.
 
+### Fixed
+
+- A CODE V call that never returns no longer blocks the server. Each call has
+  a deadline; a background session that misses it is ended, which frees the
+  licence seat, and the next call starts a new one. An attached window is never
+  ended (#26).
+- A `run_command` `timeout_s` no longer stays set for later commands.
+
 ## [0.3.0] - 2026-12-12
 
 ### Changed

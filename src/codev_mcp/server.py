@@ -250,7 +250,10 @@ def run_command(command: str, timeout_s: float = 120.0) -> dict[str, Any]:
     """Run CODE V command-line text and return its listing output.
 
     Several commands may be joined with `;`. `ok` is false if CODE V raised
-    an error while it ran.
+    an error while it ran. `timeout_s` is CODE V's own limit for this command;
+    use `start_long_command` for anything that takes minutes. If CODE V does
+    not answer at all, the call returns `timed_out` and the session is
+    restarted (see the README's troubleshooting).
     """
     return engine.command(command, timeout_s)
 
