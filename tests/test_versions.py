@@ -28,7 +28,7 @@ def test_registry_listing():
 def test_plugin_pins_the_release():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert plugin["version"] == version()
-    assert plugin["mcpServers"]["codev"]["args"] == [f"codev-mcp=={version()}"]
+    assert plugin["mcpServers"]["codev"]["args"][-1] == f"codev-mcp=={version()}"
 
 
 def test_readme_example():

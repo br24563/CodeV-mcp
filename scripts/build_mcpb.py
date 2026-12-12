@@ -55,6 +55,11 @@ version = "{version}"
 description = "Claude Desktop extension wrapper for codev-mcp {version}"
 requires-python = ">=3.11"
 dependencies = ["codev-mcp=={version}"]
+
+[tool.uv]
+# The dependency versions this release was tested with (constraints.txt,
+# exported from uv.lock).
+constraint-dependencies = {constraints}
 '''
 
 DEV_PYPROJECT = '''\
@@ -66,6 +71,9 @@ version = "{version}"
 description = "Claude Desktop extension wrapper for codev-mcp (dev build)"
 requires-python = ">=3.11"
 dependencies = ["codev-mcp"]
+
+[tool.uv]
+constraint-dependencies = {constraints}
 
 [tool.uv.sources]
 codev-mcp = {{ path = "wheels/{wheel}" }}
@@ -88,6 +96,16 @@ leaves your machine.
 Unofficial: codev-mcp is not made, endorsed or supported by Keysight Technologies \
 (CODE V's owner since October 2025) or Synopsys (its previous owner). CODE V is a \
 trademark of its owner."""
+
+
+def constraints() -> list[str]:
+    """The pins in constraints.txt, exported from uv.lock."""
+    text = (ROOT / "constraints.txt").read_text(encoding="utf-8")
+    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def _toml_list(items: list[str]) -> str:
+    return "[\n" + "".join(f"    {json.dumps(i)},\n" for i in items) + "]"
 
 
 def project_version() -> str:
@@ -203,9 +221,9 @@ def build(out_dir: Path, schema: Path | None = None, dev: bool = False) -> tuple
         wheel_name, wheel_bytes = dev_wheel()
         binary[f"wheels/{wheel_name}"] = wheel_bytes
         doc["display_name"] += " (dev build)"
-        pyproject = DEV_PYPROJECT.format(version=version, wheel=wheel_name)
+        pyproject = DEV_PYPROJECT.format(version=version, wheel=wheel_name, constraints=_toml_list(constraints()))
     else:
-        pyproject = PYPROJECT.format(version=version)
+        pyproject = PYPROJECT.format(version=version, constraints=_toml_list(constraints()))
     if schema:
         check_schema(doc, schema)
     files = {

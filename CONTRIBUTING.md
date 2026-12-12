@@ -96,13 +96,35 @@ change before opening a pull request, and say which you ran. All but
 
 Run them as `.venv\Scripts\python.exe scripts\<name>.py`.
 
+## Dependency versions
+
+`uv.lock` fixes the dependency versions that CI tests. `constraints.txt` is
+exported from it, and every channel installs those versions: the plugin
+passes it to `uvx --constraints`, and the Desktop extension carries it as
+`constraint-dependencies`. `tests/test_lock.py` fails if the two disagree.
+
+To move to newer dependencies, update the lock, export the constraints, and
+run the tests:
+
+```powershell
+uv lock --upgrade
+```
+
+```powershell
+uv export --frozen --no-hashes --no-emit-project --no-dev --no-annotate -o constraints.txt
+```
+
+Change `pyproject.toml`'s ranges only when codev-mcp needs a newer version or
+cannot work with an older one.
+
 ## Releases and the Desktop extension
 
 `scripts/build_mcpb.py` builds the Claude Desktop extension (`.mcpb`) for the
 version in `pyproject.toml`.
 
 - The bundle holds no codev-mcp source. Its `pyproject.toml` pins that version
-  from PyPI, which Claude Desktop's uv installs.
+  from PyPI, which Claude Desktop's uv installs, and constrains its
+  dependencies to `constraints.txt`.
 - The manifest's tool list is read from the server.
 - `--schema` checks the manifest against MCPB's JSON schema.
 - To try unreleased changes in Claude Desktop, use `--dev-wheel`. It packs a

@@ -44,7 +44,7 @@
     "codev": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["codev-mcp==0.3.0"],
+      "args": ["--constraints", "${CLAUDE_PLUGIN_ROOT}/constraints.txt", "codev-mcp==0.3.0"],
       "env": {
         "CODEV_IDLE_MINUTES": "${user_config.idle_minutes}",
         "CODEV_MCP_DATA": "${user_config.data_folder}",

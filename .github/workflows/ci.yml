@@ -21,12 +21,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install
-        run: python -m pip install -e ".[test]"
+      - name: Install the locked dependency set (uv.lock)
+        run: |
+          python -m pip install uv
+          uv sync --locked --extra test --python "${{ matrix.python-version }}"
       - name: Import with warnings as errors
-        run: python -W error -c "import codev_mcp.server"
+        run: uv run --frozen python -W error -c "import codev_mcp.server"
       - name: Unit tests
-        run: python -m pytest tests -q
+        run: uv run --frozen python -m pytest tests -q
 
   package:
     runs-on: windows-latest
