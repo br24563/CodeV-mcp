@@ -25,6 +25,7 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Any, Callable
 
 from codev_mcp import orphans, procs, settings  # noqa: E402
+from codev_mcp.logs import LOGGER, clip  # noqa: E402
 from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F401
 
 DEFAULT_PROGID = "CodeV.Application"
@@ -257,6 +258,7 @@ class CodeVEngine:
         session. The user's own attached window is never ended.
         """
         seconds = f"{deadline:g}"
+        LOGGER.warning("a call did not answer within %s s (%s session)", seconds, self.mode)
         if self.mode == "attached":
             return {"ok": False, "timed_out": True, "error_detail": (
                 f"The attached CODE V window did not answer within {seconds} s. codev-mcp does not stop your window: "
@@ -336,6 +338,7 @@ class CodeVEngine:
             if self._com_factory is None:
                 orphans.clear()
         self._idle_label = label
+        LOGGER.info("CODE V stopped after %.1f minutes idle; snapshot %s", idle / 60.0, label)
         self.last_idle_stop = {
             "at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "idle_minutes": round(idle / 60.0, 1),
@@ -402,15 +405,19 @@ class CodeVEngine:
                 raise RuntimeError(
                     "CODE V started but is not usable (see errors; usually a licence problem)."
                 )
-        except Exception:
+        except Exception as exc:
+            LOGGER.warning("CODE V failed to start: %s", clip(_describe(exc)))
             self._abandon_start(cv, before)
             raise
         self._cv = cv
         if self._com_factory is None:
             self._codev_pids = procs.pids("cvgui.exe") - before
             orphans.record(self._codev_pids)
+        LOGGER.info("CODE V started (%s); processes %s", clip(getattr(cv, "CodeVVersion", "?")),
+                    sorted(self._codev_pids) or "not tracked")
         if reaped:
             self._orphans_ended = reaped
+            LOGGER.info("ended leftover CODE V processes %s", reaped)
         self._start_watchdog()
         if self._idle_label and self.on_restart is not None:
             label, self._idle_label = self._idle_label, None
@@ -483,6 +490,7 @@ class CodeVEngine:
                 self._last_output = None
                 if self._com_factory is None:
                     orphans.clear()
+                LOGGER.info("CODE V stopped")
             return {"stopped": True}
 
         return self._run(fn)
@@ -576,6 +584,7 @@ class CodeVEngine:
             previous = cv.CommandTimeout
             if timeout_s:
                 cv.CommandTimeout = int(timeout_s * 1000)
+            LOGGER.info("command %s", clip(command))
             try:
                 output, clipped = _clip(cv.Command(command))
             finally:
@@ -670,6 +679,7 @@ class CodeVEngine:
             self._ensure_started()
             if self._cv.IsExecutingCommand:
                 return {"ok": False, "note": "A command is already executing."}
+            LOGGER.info("long command %s", clip(command))
             self._cv.AsyncCommand(command)
             return {"command": command, "started": True}
 
@@ -712,6 +722,7 @@ class Ops:
         self._log = log
 
     def cmd(self, text: str) -> dict:
+        LOGGER.info("command %s", clip(text))
         e0, w0 = len(self._log.errors), len(self._log.warnings)
         output = str(self.cv.Command(text) or "")
         return {

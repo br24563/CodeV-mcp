@@ -97,7 +97,10 @@ send it. That includes:
 Nothing else is sent anywhere. The reference data (the indexed CODE V help
 and glass catalogs) is built from your own install. It stays in the data
 folder and is never uploaded or shipped with codev-mcp. The same goes for
-snapshots and plots.
+snapshots, plots and the server's log (`logs` in the data folder), which
+records tool calls and CODE V command texts, including file paths.
+`export_support_bundle` zips the log and a diagnosis for you to send by hand;
+it sends nothing and never includes lens files.
 
 ## Reporting a vulnerability
 

@@ -181,6 +181,11 @@ def test_every_tool_returns_the_envelope(fake_server, install, tmp_path, monkeyp
     assert r["ok"] is False and "codev" in r["error_detail"]
     seen.add("diagnose")
 
+    r = call("export_support_bundle")
+    assert_envelope("export_support_bundle", r)
+    assert r["ok"] is True
+    seen.add("export_support_bundle")
+
     registered = {t.name for t in asyncio.run(server.mcp.list_tools())}
     assert seen == registered, f"not exercised: {sorted(registered - seen)}"
 

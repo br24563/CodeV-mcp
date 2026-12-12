@@ -283,6 +283,7 @@ is also marked `isError`, so clients and their logs show the call as failed.
 |---|---|
 | `session_status` | Is a session running, the settings in effect, and setting problems (never starts CODE V) |
 | `diagnose` | Check the install and say how to fix what is wrong (never starts CODE V) |
+| `export_support_bundle` | Zip the server's log and a diagnosis into one file for a bug report; nothing is sent |
 | `start_session` / `stop_session` | Take and release the licence |
 | `attach_to_window` / `detach_from_window` | Drive your open CODE V window instead of a background session; detaching leaves it open |
 | `run_command` | Run command-line text, return the listing |
@@ -346,15 +347,21 @@ is also marked `isError`, so clients and their logs show the call as failed.
 - **CODE V will not start from Claude Desktop, or snapshots go missing:** the
   data folder is probably under AppData; see [Settings](#settings).
 - **Anything else:** ask Claude to run `diagnose`, and
-  [open an issue][issues] with its output.
+  [open an issue][issues] with its output. To include what happened, ask
+  Claude to "export a support bundle" and attach the zip it names.
+
+The server keeps a log in the data folder's `logs` folder: each tool call
+(its name, whether it worked, how long it took and the error) and each CODE V
+command. It rotates at 1 MB and keeps four older files. It stays on your
+machine unless you send it.
 
 ## Privacy
 
 codev-mcp has no network code: it sends no telemetry and contacts no service.
 CODE V contacts your licence server as usual. Tool results, including lens
 data, plots and manual text, go to Claude as part of your conversation, like
-anything else you send it. The reference data, snapshots and plots stay on
-your machine. Details: [SECURITY.md][security].
+anything else you send it. The reference data, snapshots, plots and the log
+stay on your machine. Details: [SECURITY.md][security].
 
 ## Support
 

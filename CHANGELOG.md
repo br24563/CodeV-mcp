@@ -6,6 +6,15 @@ described in the README's Support section.
 
 ## [Unreleased]
 
+### Added
+
+- A local log in the data folder's `logs` folder: each tool call (name,
+  outcome, duration, error) and each CODE V command, rotated at 1 MB. Nothing
+  is sent anywhere (#28).
+- `export_support_bundle`: zips the log and a diagnosis (versions, settings,
+  install checks) into one file for a bug report. It never includes lens
+  files (#28).
+
 ### Changed
 
 - Every channel now installs the dependency versions that the release was

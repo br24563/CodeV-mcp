@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import functools
 import json
+import platform
+import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -18,8 +21,8 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, doctor, edits, inputs, montecarlo, orphans, plots, reference, settings, snapshots,
-                       sysdata, toldata)
+from codev_mcp import (analyses, build_data, doctor, edits, inputs, logs, montecarlo, orphans, plots, reference, settings, snapshots,
+                       support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine
@@ -64,7 +67,8 @@ CODE V is stopped after a period without tool calls to free the licence seat
 result carries `session_notice`, read it.
 
 If something does not work (CODE V will not start, files go missing), call
-`diagnose`. The manual and glass tools (`search_manual`, `read_manual_page`,
+`diagnose`; for a bug report, `export_support_bundle` zips the server's log and
+a diagnosis for the user to send. The manual and glass tools (`search_manual`, `read_manual_page`,
 `lookup_glass`, `search_glass`, `build_reference_data`) are off unless the user
 turns on the CODEV_REFERENCE_TOOLS setting; while off they say so, and the
 choice is the user's under their CODE V licence. When on, if they say the
@@ -161,21 +165,31 @@ class _CodeVServer(MCPServer):
         The envelope stays the content (structured, and as text), so an agent
         still reads error_detail; clients and audit logs see the failure.
         """
-        result = await super().call_tool(name, arguments, context)
-        if isinstance(result, CallToolResult) and not result.is_error and _failed(result):
+        started = time.monotonic()
+        try:
+            result = await super().call_tool(name, arguments, context)
+        except Exception as exc:
+            logs.LOGGER.info("tool %s raised after %.2f s: %s", name, time.monotonic() - started, logs.clip(exc))
+            raise
+        body = _body(result) if isinstance(result, CallToolResult) else None
+        failed = bool(getattr(result, "is_error", False)) or (isinstance(body, dict) and body.get("ok") is False)
+        if failed and isinstance(result, CallToolResult) and not result.is_error:
             result = result.model_copy(update={"is_error": True})
+        detail = f": {logs.clip(body.get('error_detail', ''))}" if failed and isinstance(body, dict) else ""
+        logs.LOGGER.info("tool %s ok=%s %.2f s%s", name, not failed, time.monotonic() - started, detail)
         return result
 
 
-def _failed(result: CallToolResult) -> bool:
-    """Whether a converted result carries an envelope with ok false (plot: its first, JSON item)."""
-    body = result.structured_content
-    if body is None and result.content and isinstance(result.content[0], TextContent):
+def _body(result: CallToolResult) -> Any:
+    """A converted result's envelope (plot: its first, JSON item), or None."""
+    if result.structured_content is not None:
+        return result.structured_content
+    if result.content and isinstance(result.content[0], TextContent):
         try:
-            body = json.loads(result.content[0].text)
+            return json.loads(result.content[0].text)
         except ValueError:
-            return False
-    return isinstance(body, dict) and body.get("ok") is False
+            return None
+    return None
 
 
 mcp = _CodeVServer("codev", instructions=INSTRUCTIONS, version=__version__)
@@ -759,6 +773,35 @@ def diagnose() -> dict[str, Any]:
     return out
 
 
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
+def export_support_bundle() -> dict[str, Any]:
+    """Zip this server's log and a diagnosis into one file for a bug report. Never starts CODE V.
+
+    The zip goes in the data folder's `support` folder. It holds the log (tool
+    calls and CODE V command texts, which can include file paths) and the
+    versions, settings and `diagnose` checks; no lens files, snapshots or
+    plots. Nothing is sent anywhere: the user attaches it to a GitHub issue or
+    sends it themselves.
+    """
+    info = {
+        "codev_mcp_version": __version__,
+        "python": sys.version,
+        "platform": platform.platform(),
+        "session": {"mode": engine.mode, "running": engine.running, "attached_window": engine.attached_window,
+                    **engine.idle_status()},
+        "settings": {name: settings.env(name) for name in (
+            "CODEV_IDLE_MINUTES", "CODEV_MCP_DATA", "CODEV_DIR", "CODEV_REFERENCE_TOOLS", "CODEV_REQUIRE_APPROVAL",
+            "CODEV_PROGID", "CODEV_START_DIR")},
+        "settings_warnings": settings.warnings(),
+        "log_file": str(logs.folder() / logs.FILE_NAME),
+        "checks": [asdict(c) for c in doctor.run(engine=False)],
+    }
+    path, names = support.export(info)
+    return {"ok": True, "file": str(path), "contains": names,
+            "note": "Nothing was sent. Attach this file to a GitHub issue, or send it by hand. It holds the log "
+                    "(CODE V commands and file paths) and the diagnosis, but no lens files."}
+
+
 @mcp.tool(annotations=_read_only())
 def search_manual(query: str, section: str | None = None, limit: int = 8) -> dict[str, Any]:
     """Full-text search of the CODE V help (commands, options, macro functions).
@@ -1078,6 +1121,8 @@ def _summary_values() -> dict[str, Any]:
 
 
 def main() -> None:
+    log_file = logs.setup()
+    logs.LOGGER.info("codev-mcp %s started; log %s", __version__, log_file)
     # Free licence seats that a server ended without stopping CODE V left behind
     # (see orphans.py); a running server's sessions are left alone.
     orphans.reap()
@@ -1089,6 +1134,8 @@ def main() -> None:
         engine.shutdown()
         if engine.running:
             engine.stop()
+        logs.LOGGER.info("codev-mcp stopped")
+        logs.close()
 
 
 if __name__ == "__main__":
