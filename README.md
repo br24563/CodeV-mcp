@@ -276,7 +276,8 @@ the first content item.
 
 `ok` can be `true` with warnings, since CODE V often accepts a command and only
 warns. Some failures also carry an older key (`error` or `exception`), but
-`error_detail` always holds the message.
+`error_detail` always holds the message. When `ok` is `false`, the MCP result
+is also marked `isError`, so clients and their logs show the call as failed.
 
 | Tool | Purpose |
 |---|---|

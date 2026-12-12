@@ -21,6 +21,9 @@ described in the README's Support section.
   licence seat, and the next call starts a new one. An attached window is never
   ended (#26).
 - A `run_command` `timeout_s` no longer stays set for later commands.
+- A failed tool call is marked `isError` in its MCP result, as the MCP
+  specification asks; before, every result was reported as a success to the
+  client. The JSON envelope with `error_detail` is unchanged (#27).
 
 ## [0.3.0] - 2026-12-12
 

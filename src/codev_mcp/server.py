@@ -7,13 +7,14 @@ the engine launches it (and takes a licence seat); ``stop_session`` releases it.
 from __future__ import annotations
 
 import functools
+import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
@@ -153,6 +154,28 @@ class _CodeVServer(MCPServer):
             return enveloped
 
         return decorator
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """Mark a failed call isError, as the MCP spec asks for tool execution errors.
+
+        The envelope stays the content (structured, and as text), so an agent
+        still reads error_detail; clients and audit logs see the failure.
+        """
+        result = await super().call_tool(name, arguments, context)
+        if isinstance(result, CallToolResult) and not result.is_error and _failed(result):
+            result = result.model_copy(update={"is_error": True})
+        return result
+
+
+def _failed(result: CallToolResult) -> bool:
+    """Whether a converted result carries an envelope with ok false (plot: its first, JSON item)."""
+    body = result.structured_content
+    if body is None and result.content and isinstance(result.content[0], TextContent):
+        try:
+            body = json.loads(result.content[0].text)
+        except ValueError:
+            return False
+    return isinstance(body, dict) and body.get("ok") is False
 
 
 mcp = _CodeVServer("codev", instructions=INSTRUCTIONS, version=__version__)

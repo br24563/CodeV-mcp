@@ -18,12 +18,15 @@ from test_reference import GLASS, ONE_GLASS, PAGE
 
 
 def call(tool, /, **args):
-    """Call a tool over MCP and return its JSON result (plot: the summary item)."""
+    """Call a tool over MCP and return its JSON result (plot: the summary item).
+
+    Checks the MCP rule that a failed call is marked isError (#27): is_error is
+    true exactly when the envelope's ok is false.
+    """
     r = asyncio.run(server.mcp.call_tool(tool, args))
-    assert not r.is_error, (tool, r.content)
-    if r.structured_content is not None:
-        return r.structured_content
-    return json.loads(r.content[0].text)
+    body = r.structured_content if r.structured_content is not None else json.loads(r.content[0].text)
+    assert r.is_error == (body.get("ok") is False), (tool, r.is_error, body)
+    return body
 
 
 def assert_envelope(name, r):
