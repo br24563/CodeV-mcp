@@ -1,0 +1,92 @@
+# Changelog
+
+What changed in each release of codev-mcp, newest first. Each version's entry
+is also its GitHub release notes. Supported versions and support are
+described in the README's Support section.
+
+## [Unreleased]
+
+### Changed
+
+- Every channel now installs the dependency versions that the release was
+  tested with: `uv.lock` fixes them, the plugin passes `constraints.txt` to
+  `uvx`, and the Desktop extension carries the same pins (#22).
+- The Desktop extension's description says that the manual and glass tools
+  start off, and why.
+
+## [0.3.0] - 2026-12-12
+
+### Changed
+
+- **The manual and glass tools are off by default.** `search_manual`,
+  `read_manual_page`, `lookup_glass`, `search_glass` and
+  `build_reference_data` send CODE V's documentation and glass catalog data
+  to Claude, which Keysight's CODE V licence (EULA section 4.4) may not
+  allow. While off they return `ok: false` and name the setting. Turn on the
+  "Manual and glass tools" setting (`CODEV_REFERENCE_TOOLS`) only if your
+  licence permits it. If you used these tools, turn the setting on after
+  upgrading (#21).
+- `reference_status` reports whether the manual and glass tools are on.
+
+### Security
+
+- `plot` settings, glass names in `set_surface` and `insert_surface`, and
+  the `open_lens` path no longer accept text that could add a CODE V command
+  of its own (`;`, `!`, quotes, line breaks, or plot sub-commands that leave
+  the plot). Before this, these tools could run any CODE V command without
+  the prompt that `run_command` gets (#20).
+
+## [0.2.1] - 2026-12-12
+
+### Fixed
+
+- A server that was killed before it could stop CODE V no longer leaves the
+  licence seat held: the next server to start ends that CODE V. Until then,
+  `diagnose` reports it (#10).
+
+### Changed
+
+- The README is rewritten as the documentation page, organised around the
+  install channels.
+
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- The Claude Code plugin, with the four lens-design skills and a hook that
+  asks before `run_command`, `start_long_command`, `save_lens`,
+  `restore_snapshot` and `delete_snapshot`. This repository is its
+  marketplace.
+- The Claude Desktop extension (`.mcpb`), attached to each GitHub release.
+- The MCP Registry listing, `io.github.br24563/codev-mcp`.
+- `CODEV_REQUIRE_APPROVAL`, which marks the risky tools as needing approval
+  on every call.
+- The server reports its version to clients.
+
+### Changed
+
+- Every tool returns the full result envelope: `ok`, `errors` and
+  `warnings`, and `error_detail` when it fails.
+- The unofficial notice names Keysight Technologies, CODE V's owner since
+  October 2025.
+
+## [0.1.0] - 2026-12-05
+
+First release on PyPI.
+
+### Added
+
+- Session control: a background CODE V session, released after an idle
+  timeout and restored on the next call, or the user's own CODE V window
+  (`attach_to_window`).
+- Analyses that return numbers: RMS spot, wavefront error, MTF, distortion
+  and field curves.
+- Lens edits confirmed by read-back: surfaces, variables, stop, fields,
+  wavelengths and aperture.
+- Typed optimization (`optimize`), tolerancing (`tolerance_analysis`,
+  `set_tolerances`, `monte_carlo`), snapshots and plots.
+- Manual search and glass lookup from reference data built locally from the
+  user's CODE V install (`build_reference_data`).
+- `diagnose` and `codev-mcp-doctor` to check an install, and the settings
+  `CODEV_IDLE_MINUTES`, `CODEV_MCP_DATA` and `CODEV_DIR`.
+- `SECURITY.md`.

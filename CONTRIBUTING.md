@@ -136,7 +136,11 @@ To release:
    `server.json` (both fields), `.claude-plugin/plugin.json` (the version and
    the `uvx` pin) and the README's `uvx` examples. `tests/test_versions.py`
    fails if any of them differ.
-2. Push the tag and the commit together, since the plugin on `main` pins the
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`
+   and start a new, empty `## [Unreleased]` above it. That entry becomes the
+   GitHub release notes (`scripts/release_notes.py`), and the release stops
+   before publishing anything if it is missing.
+3. Push the tag and the commit together, since the plugin on `main` pins the
    new version, and approve the release promptly:
 
    ```powershell

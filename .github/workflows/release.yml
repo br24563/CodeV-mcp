@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: CHANGELOG.md has an entry for this version
+        run: python scripts/release_notes.py "${{ steps.version.outputs.version }}"
       - name: Unit tests on the locked dependency set (uv.lock)
         run: |
           python -m pip install uv
@@ -79,6 +81,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: mcpb
@@ -88,15 +91,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          notes="codev-mcp $VERSION.
-
-          - Claude Code: \`/plugin install codev-mcp --marketplace $GITHUB_REPOSITORY\`
-          - Claude Desktop (Windows): download codev-mcp-$VERSION.mcpb below and open it
-          - PyPI: https://pypi.org/project/codev-mcp/$VERSION/
-
-          Unofficial; not affiliated with Keysight or Synopsys. See SECURITY.md for what the agent can change."
+          # The notes are the version's CHANGELOG.md entry plus install lines.
+          python3 scripts/release_notes.py "$VERSION" > notes.md
           gh release create "$GITHUB_REF_NAME" mcpb/*.mcpb --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "codev-mcp $VERSION" --notes "$notes"
+            --title "codev-mcp $VERSION" --notes-file notes.md
 
   registry:
     needs: [build, github-release]

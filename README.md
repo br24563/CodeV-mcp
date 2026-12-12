@@ -26,7 +26,7 @@ Technologies, which has owned CODE V since buying it from Synopsys in October
 
 ## What you need
 
-- Windows
+- Windows 10 or 11
 - CODE V installed, with its COM server registered (the CODE V installer does
   this)
 - A CODE V licence. Each background session takes one seat while it runs.
@@ -348,6 +348,27 @@ CODE V contacts your licence server as usual. Tool results, including lens
 data, plots and manual text, go to Claude as part of your conversation, like
 anything else you send it. The reference data, snapshots and plots stay on
 your machine. Details: [SECURITY.md][security].
+
+## Support
+
+**Supported versions.** codev-mcp supports the two latest CODE V releases on
+Windows 10 and 11: currently CODE V 2025.03 and 2026.01. 2025.03 passes the
+live test suite. 2026.01 has been checked without a licence (its COM
+interface, manual pages and sample lenses match 2025.03) but has not yet been
+through the live suite. When a new CODE V release comes out, the oldest one
+leaves the list.
+
+**Help.** Report problems and ask questions in
+[GitHub issues](https://github.com/br24563/CodeV-mcp/issues). Answers are
+best effort, from one maintainer, with no promised response time. Response
+times, help with your own workflows and custom tools are available under a
+paid consulting agreement; ask in an issue or through the contact on the
+maintainer's GitHub profile.
+
+**Releases.** Patch releases come out as fixes are needed, and minor
+releases roughly every three months. What changed in each release is in
+[CHANGELOG.md](https://github.com/br24563/CodeV-mcp/blob/main/CHANGELOG.md). Install the latest release before reporting a
+problem: the Desktop extension does not update itself.
 
 ## Contributing, roadmap and licence
 
