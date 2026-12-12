@@ -70,7 +70,12 @@ How the asking happens depends on how you installed codev-mcp:
   extra seat, and the idle timeout does not apply.
 - If CODE V fails to start, the server ends the CODE V processes it created,
   so they do not hold a seat.
-- `diagnose` reports background CODE V processes that may be left over.
+- If the server is ended before it can stop CODE V, for instance by a crash,
+  CODE V keeps running and keeps the seat. The server notes the CODE V it
+  starts in the data folder (`sessions`). The next server to start ends any
+  CODE V whose server is gone, and `diagnose` reports it in the meantime. A
+  normal disconnect, including Claude Code's on Windows, releases the seat
+  itself.
 
 ## What leaves your machine
 

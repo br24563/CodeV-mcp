@@ -71,3 +71,35 @@ def terminate_tree(pid: int) -> list[int]:
             finally:
                 k32.CloseHandle(handle)
     return ended
+
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def creation_time(pid: int) -> int | None:
+    """When ``pid`` started (FILETIME ticks), or None if it is not running or cannot be read.
+
+    Process ids are reused, so a pid is only "the same process" if its
+    creation time also matches. A process that has exited is not running even
+    while another process still holds a handle to it (CODE V's COM server holds
+    one to its client), so a set exit time also gives None.
+    """
+    k32 = ctypes.windll.kernel32
+    handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        created, exited, kernel, user = wt.FILETIME(), wt.FILETIME(), wt.FILETIME(), wt.FILETIME()
+        if not k32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited),
+                                   ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        if exited.dwHighDateTime or exited.dwLowDateTime:
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        k32.CloseHandle(handle)
+
+
+def exe_name(pid: int) -> str | None:
+    """Lower-case executable name of ``pid``, or None if it is not running."""
+    return next((exe for p, _, exe in processes() if p == pid), None)

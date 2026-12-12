@@ -116,9 +116,12 @@ decisions in [docs/adr/](docs/adr/). Order:
   CODE V install folder for the reference build
   ([ADR 0003](docs/adr/0003-no-codev-path-setting.md)).
 - [x] No terminal steps: `build_reference_data` and `diagnose` tools.
-- [ ] Licence seat on disconnect: measure whether a server ended 300 ms after
-  disconnect leaves CODE V holding a seat; if so, end orphaned CODE V
-  processes on the next start.
+- [x] Licence seat on disconnect, measured with `scripts/disconnect_test.py`.
+  A clean disconnect and Claude Code's 300 ms kill both release the seat:
+  the server stops CODE V in about 0.25 s. An instant kill leaves CODE V
+  holding it, so each server records the CODE V it starts
+  (`<data folder>\sessions`), and the next server to start ends any whose
+  server is gone. `diagnose` reports them until then.
 - [x] One `v*` tag publishes PyPI, the `.mcpb` and the Registry listing, with
   versions in lockstep.
 - [x] `SECURITY.md`: what the agent can change, what is asked first, licence

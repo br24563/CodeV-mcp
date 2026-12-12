@@ -228,7 +228,9 @@ session, which takes one seat. With a single seat and the CODE V GUI open,
 those calls fail with a licence error; use your own window instead (below).
 
 The seat is released by `stop_session`, when the client disconnects, or after
-the idle timeout. Before an idle release the lens is snapshotted. The next
+the idle timeout. If the server is ended before it can stop CODE V, for
+instance by a crash, the next codev-mcp server to start ends that CODE V and
+frees the seat; `diagnose` reports it until then. Before an idle release the lens is snapshotted. The next
 tool call starts CODE V again, restores the lens and says so in a
 `session_notice`. A running long command is never interrupted. If the snapshot
 fails, the seat is kept rather than lose the lens.

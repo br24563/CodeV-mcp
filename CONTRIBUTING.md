@@ -91,6 +91,7 @@ change before opening a pull request, and say which you ran. All but
 | `monte_carlo_test` | Sets, reads back and deletes tolerances and compensators; compares TOR's sensitivity and inverse modes; runs `monte_carlo` on four metrics and a zoom lens, checking the lens, variables and tolerances come back unchanged. On the double Gauss: qualifiers, rollback of a failed change, the inverse budget |
 | `optimize_test` | `optimize` on the Cooke triplet and a zoom lens: constraints met, undo by snapshot, wavefront error function, a constraint CODE V rejects. On the double Gauss: AUT's stop reason, `min_improvement`, and that a wavefront call's warnings do not leak into the next tool |
 | `version_check OLD_DIR NEW_DIR` | Compares two CODE V installs without a licence: the COM methods the tools call, the manual pages they rely on, sample lenses and glass catalogs. Run it when a new CODE V version arrives |
+| `disconnect_test` | Whether a disconnect releases the licence seat: a clean exit, Claude Code's 300 ms kill, and an instant kill, whose leftover CODE V the next server must end |
 | `mcp_client_test` | Launches the server over stdio and calls its tools the way an agent would |
 
 Run them as `.venv\Scripts\python.exe scripts\<name>.py`.
@@ -148,6 +149,8 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/build_data.py`: builds the local reference database
 - `src/codev_mcp/reference.py`: manual search and glass lookup over that
   database
+- `src/codev_mcp/orphans.py`: the ledger of CODE V sessions each server
+  started, so the next server can end those a dead server left running
 - `src/codev_mcp/doctor.py`: install checks behind `diagnose` and
   `codev-mcp-doctor`
 - `skills/`: workflow skills (design review, optimization loop, glass

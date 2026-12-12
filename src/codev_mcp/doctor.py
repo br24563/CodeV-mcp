@@ -235,6 +235,24 @@ def check_processes() -> Check:
                  "licence seats; see the README for how to stop them.")
 
 
+def check_orphans() -> Check:
+    """CODE V sessions left running by a codev-mcp server that has stopped (see orphans.py)."""
+    from codev_mcp import orphans
+
+    try:
+        left = [e for e in orphans.find() if e["running"]]
+    except Exception as exc:  # report, never fail the doctor
+        return Check("leftover CODE V sessions", INFO, f"could not check: {exc}")
+    if not left:
+        return Check("leftover CODE V sessions", PASS, "none")
+    pids = [pid for e in left for pid in e["running"]]
+    return Check("leftover CODE V sessions", WARN,
+                 f"CODE V processes {pids} were started by a codev-mcp server that has stopped; "
+                 "they may hold licence seats",
+                 "The next codev-mcp server to start ends them. To free the seats now, end those "
+                 "cvgui.exe processes in Task Manager.")
+
+
 def check_settings() -> Check:
     from codev_mcp.engine import _idle_seconds_from_env
 
@@ -279,7 +297,7 @@ def run(engine: bool = False) -> list[Check]:
     if sys.platform == "win32":
         progid = settings.env("CODEV_PROGID") or PROGID_DEFAULT
         checks += [*check_com(progid), check_installs(), *check_folders(), check_reference(),
-                   check_processes(), check_settings()]
+                   check_processes(), check_orphans(), check_settings()]
         if engine:
             checks.append(check_engine())
     return checks

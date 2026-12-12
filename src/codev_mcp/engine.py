@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from codev_mcp import procs, settings  # noqa: E402
+from codev_mcp import orphans, procs, settings  # noqa: E402
 from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F401
 
 DEFAULT_PROGID = "CodeV.Application"
@@ -140,6 +140,7 @@ class CodeVEngine:
         self._last_activity = time.monotonic()
         self._idle_label: str | None = None
         self._notice: dict | None = None
+        self._orphans_ended: list[int] = []  # CODE V pids a dead server left, ended at start
         self.last_idle_stop: dict | None = None
         self._watch_stop = threading.Event()
         self._watchdog: threading.Thread | None = None
@@ -203,6 +204,14 @@ class CodeVEngine:
             if self._notice:
                 result["session_notice"] = self._notice
                 self._notice = None
+            if self._orphans_ended:
+                # Whichever call started CODE V says so (see orphans.py).
+                result["ended_leftover_codev"] = {
+                    "pids": self._orphans_ended,
+                    "note": "Before starting CODE V, ended CODE V processes that a codev-mcp server "
+                            "which had stopped left running, to free their licence seats.",
+                }
+                self._orphans_ended = []
             if self.mode == "attached" and "exception" in result and _looks_disconnected(result["exception"]):
                 # The user closed the window (or CODE V went away): say so plainly.
                 self._cv = None
@@ -261,6 +270,8 @@ class CodeVEngine:
         finally:
             self._cv = None
             self._last_output = None
+            if self._com_factory is None:
+                orphans.clear()
         self._idle_label = label
         self.last_idle_stop = {
             "at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -295,6 +306,7 @@ class CodeVEngine:
             raise RuntimeError("The attached CODE V window is no longer connected. Call attach_to_window "
                                "again, or detach_from_window to go back to a background session.")
         os.makedirs(self.start_dir, exist_ok=True)
+        reaped = orphans.reap() if self._com_factory is None else []
         before = procs.pids("cvgui.exe") if self._com_factory is None else set()
         cv = None
         try:
@@ -331,6 +343,10 @@ class CodeVEngine:
             self._abandon_start(cv, before)
             raise
         self._cv = cv
+        if self._com_factory is None:
+            orphans.record(procs.pids("cvgui.exe") - before)
+        if reaped:
+            self._orphans_ended = reaped
         self._start_watchdog()
         if self._idle_label and self.on_restart is not None:
             label, self._idle_label = self._idle_label, None
@@ -401,6 +417,8 @@ class CodeVEngine:
             finally:
                 self._cv = None
                 self._last_output = None
+                if self._com_factory is None:
+                    orphans.clear()
             return {"stopped": True}
 
         return self._run(fn)

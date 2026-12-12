@@ -18,7 +18,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, doctor, edits, montecarlo, plots, reference, settings, snapshots,
+from codev_mcp import (analyses, build_data, doctor, edits, montecarlo, orphans, plots, reference, settings, snapshots,
                        sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
@@ -1026,6 +1026,9 @@ def _summary_values() -> dict[str, Any]:
 
 
 def main() -> None:
+    # Free licence seats that a server ended without stopping CODE V left behind
+    # (see orphans.py); a running server's sessions are left alone.
+    orphans.reap()
     try:
         mcp.run()
     finally:
