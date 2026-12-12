@@ -14,6 +14,13 @@ CODE V. Two facts shape the plan:
   Claude Desktop Extension (`.mcpb`), a Claude Code plugin, and a listing in
   the MCP Registry, rather than as a remote connector in claude.ai.
 
+The project stays open source and earns, if at all, from consulting and
+support. Nothing commercial happens before it is safe and its releases are
+trustworthy, and new capability waits for Keysight's answer
+([ADR 0004](docs/adr/0004-open-source-toward-keysight.md), from
+[docs/research/commercial-readiness.md](docs/research/commercial-readiness.md)).
+Phases 4 to 6 follow that order.
+
 ## Phase 0: prototype (done)
 
 32 tools (session control, analyses, edits with read-back, snapshots, plots,
@@ -44,7 +51,8 @@ Works reliably on other lenses and other machines.
 - [x] `codev-mcp-doctor`: checks install, COM registration, AppData
       redirection, data folder, reference data, leftover processes, and
       optionally the licence (`--engine`).
-- [x] Contribution sign-off (DCO), so a later handover stays simple.
+- [x] Contribution sign-off (DCO), so a later handover stays simple. No
+      commit so far carries the line; CI enforcement is in Phase 4.
 
 **Done when** CI runs on every push, a second machine installs from PyPI, and
 the live suite passes on both CODE V versions.
@@ -61,7 +69,7 @@ Covers a designer's main workflow without raw commands.
 - [x] System data (`get_system_data`, `set_fields`, `set_wavelengths`,
   `set_aperture`), confirmed by read-back, with vignetting recomputed when
   fields change and object-space settings refused for an object at infinity.
-- Aspheres and zoom.
+- Aspheres and zoom: moved to Phase 6.
 - Tolerancing:
   - [x] Sensitivities and expected as-built performance (`tolerance_analysis`,
     from TOR, on RMS wavefront or MTF), in sensitivity mode (the lens's own
@@ -135,8 +143,39 @@ decisions in [docs/adr/](docs/adr/). Order:
 codev-mcp from the plugin marketplace and from the `.mcpb`, runs a design
 review with no terminal step, and the Registry listing is live.
 
-## Phase 4: toward official status
+## Phase 4: safe and trustworthy
 
+What Keysight and a consulting client will judge the project on. Order:
+
+- [ ] Close the command-injection paths in tools that are not on the ask
+  list: `plot` settings, the `glass` argument of `set_surface` and
+  `insert_surface`, and the `open_lens` path (#20).
+- [ ] Turn the manual and glass tools off by default, with a setting that
+  turns them on and a README note on EULA §4.4 (#21).
+- [ ] The clean-install trial (#14, Phase 3's done test).
+- [ ] Trustworthy releases: a lockfile, a signed `.mcpb`, a CHANGELOG, a
+  supported-versions and support statement in the README (the two latest
+  CODE V releases, Windows 10 and 11), and a release checklist that requires
+  the live suite to pass on both CODE V releases (this closes Phase 1's
+  second-version item) (#22, #23, #24, #25).
+- [ ] Reliability: per-call timeouts, `isError` on failed calls, local
+  rotating logs and a support bundle from `diagnose` that the user sends by
+  hand. No telemetry (#26, #27, #28).
+- [ ] DCO sign-off enforced in CI from the next commit on (#29).
+- [x] GitHub issues for the Phase 2 trial's still-open points (7, 9 to 15):
+  #30 to #37.
+
+**Done when** a signed release made by the checklist has passed the live
+suite on both CODE V versions, and no tool outside the ask list can run an
+arbitrary CODE V command.
+
+## Phase 5: Keysight
+
+- A short, fixed-fee legal review of EULA §4.2, §4.4 and §5.2 and the name,
+  used to draft the questions to Keysight.
+- Before writing to Keysight, decide what happens if they refuse, rule
+  against §4.4 or do not reply. These rules are recorded in
+  [ADR 0004](docs/adr/0004-open-source-toward-keysight.md).
 - Get Keysight's position on its EULA (May 2025, doc 5991-3402): written
   consent under section 5.2, which bars integrating or combining the
   Software with third-party software without it; and whether section 4.4,
@@ -150,7 +189,15 @@ review with no terminal step, and the Registry listing is live.
 - With Keysight involved, submit the plugin to Anthropic's directory (which
   no longer accepts `.mcpb` extensions), with a test licence for reviewers:
   its policy expects reviewers to test every tool.
-- Support channel, a table of supported CODE V versions, a release cadence.
+- Ask whether a licensed machine may run the live suite unattended in CI.
+- Parked until Keysight answers: a paid product, LightTools, renaming.
+
+## Phase 6: capability for CODE V teams
+
+After Keysight's answer, in this order: typed edits for aspheres and conics,
+decenters and tilts, and edge thickness; MTF in object space and through
+focus (#16); zoom and multi-configuration editing; vendor catalog lenses
+(#15).
 
 ## Risks
 
