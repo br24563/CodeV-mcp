@@ -7,7 +7,6 @@ the engine launches it (and takes a licence seat); ``stop_session`` releases it.
 from __future__ import annotations
 
 import functools
-import os
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -18,7 +17,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, doctor, edits, montecarlo, orphans, plots, reference, settings, snapshots,
+from codev_mcp import (analyses, build_data, doctor, edits, inputs, montecarlo, orphans, plots, reference, settings, snapshots,
                        sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
@@ -271,7 +270,9 @@ def open_lens(path: str) -> dict[str, Any]:
     `path` is a file path or a CODE V library reference such as
     `cv_lens:cooke1`. The current lens is replaced.
     """
-    target = path if ":" in path and not os.path.isabs(path) else f'"{path}"'
+    target, problem = inputs.lens_target(path)
+    if problem:
+        return {"ok": False, "error_detail": problem}
     result = engine.command(f"res {target}")
     if result["ok"]:
         result["summary"] = _summary_values()
@@ -620,7 +621,9 @@ def plot(
     - `psf`: point spread function, one image per field
 
     `settings` is optional option sub-commands placed before GO, e.g.
-    `MFR 100` for MTF or `NRD 41` for spot. Full-size PNGs are kept on disk
+    `MFR 100` for MTF or `NRD 41` for spot, separated by `;`. Each must be a
+    command word and plain arguments: no quotes, paths, `!`, parentheses, or
+    commands that leave the option (GO, CAN, IN, SAV and the like). Full-size PNGs are kept on disk
     (paths in the summary); the returned images are scaled to `max_pixels`
     on the long side. The first item is a JSON summary; check its `ok`. No
     images are returned when `ok` is false.

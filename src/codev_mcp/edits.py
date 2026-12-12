@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
+from codev_mcp.inputs import glass_error
 
 FLAT = 1e10  # CODE V reports a flat surface as radius 1e18
 PARAMETER_CODES = {"radius": "CCY", "thickness": "THC", "glass": "GLC"}
@@ -163,6 +164,9 @@ def set_surface(
     clear_aperture: float | None,
     release_solves: bool,
 ) -> dict:
+    if glass is not None and (problem := glass_error(glass)):
+        return {"ok": False, "surface": surface, "failed_field": "glass", "error_detail": problem}
+
     def fn(ops: Ops) -> dict:
         n = _name(ops, surface)
         before = _surface_state(ops, surface)
@@ -343,6 +347,9 @@ def list_variables(engine: CodeVEngine) -> dict:
 def insert_surface(
     engine: CodeVEngine, at: int, radius: float | None, thickness: float | None, glass: str | None
 ) -> dict:
+    if glass is not None and (problem := glass_error(glass)):
+        return {"ok": False, "error_detail": problem}  # before inserting, so a refusal changes nothing
+
     def fn(ops: Ops) -> dict:
         last = _last(ops)
         if not 1 <= at <= last:

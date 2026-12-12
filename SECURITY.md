@@ -41,6 +41,11 @@ Claude asks you before it runs any of these tools:
 These are the ones that can run arbitrary commands, overwrite files or discard
 work without a typed read-back.
 
+Other tools that take text and put it into a CODE V command (`plot`
+settings, glass names in `set_surface` and `insert_surface`, the
+`open_lens` path) refuse text that could add a command of its own: `;`,
+`!`, quotes, and words that would end a plot option or act outside it.
+
 How the asking happens depends on how you installed codev-mcp:
 
 - **Claude Code plugin:** the plugin's ask hook asks before these tools. Your

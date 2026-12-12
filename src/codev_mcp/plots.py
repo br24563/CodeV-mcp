@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from codev_mcp.engine import CodeVEngine, Ops
+from codev_mcp.inputs import plot_settings_error
 
 # kind -> (route, option command, what it shows)
 KINDS: dict[str, tuple[str, str, str]] = {
@@ -76,6 +77,8 @@ def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int
     """Render one plot. Returns the envelope plus ``images``: [(png bytes, info)]."""
     if kind not in KINDS:
         return {"ok": False, "error_detail": f"kind must be one of {sorted(KINDS)}."}
+    if settings and settings.strip() and (problem := plot_settings_error(settings)):
+        return {"ok": False, "error_detail": problem}
     route, option, _ = KINDS[kind]
     max_pixels = max(400, min(int(max_pixels), 3000))
     extra = f"; {settings.strip().strip(';')}" if settings and settings.strip() else ""
