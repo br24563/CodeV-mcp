@@ -102,7 +102,7 @@ codev-mcp is on [PyPI](https://pypi.org/project/codev-mcp/) and in the
 **Claude Code without the plugin:**
 
 ```powershell
-claude mcp add codev -- uvx codev-mcp==0.2.1
+claude mcp add codev -- uvx codev-mcp==0.3.0
 ```
 
 Or put this in `.mcp.json` in your project; Claude Code asks you to approve it
@@ -111,7 +111,7 @@ the first time:
 ```json
 {
   "mcpServers": {
-    "codev": { "type": "stdio", "command": "uvx", "args": ["codev-mcp==0.2.1"] }
+    "codev": { "type": "stdio", "command": "uvx", "args": ["codev-mcp==0.3.0"] }
   }
 }
 ```
