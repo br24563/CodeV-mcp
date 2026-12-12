@@ -83,15 +83,17 @@ LONG_DESCRIPTION = """\
 codev-mcp lets Claude drive your own licensed CODE V install over its COM API: \
 open and edit lenses with every change read back, run analyses (spot size, \
 wavefront, MTF, distortion), optimize with typed constraints, tolerance with TOR \
-and Monte Carlo, plot, and search your CODE V manual and glass catalogs.
+and Monte Carlo, and plot.
 
 Windows only. Needs CODE V installed with its COM server registered. Any tool \
 that needs CODE V takes a licence seat, released after the idle timeout.
 
-After installing, ask Claude to run `build_reference_data` once (a few minutes, \
-no licence) so it can search the manual and glass catalogs, and `diagnose` if \
-something does not work. See SECURITY.md for what the agent can change and what \
-leaves your machine.
+Searching your CODE V manual and glass catalogs is off by default: it sends their \
+text to Claude, which Keysight's CODE V licence (EULA section 4.4) may not allow. \
+Turn on the "Manual and glass tools" setting only if your licence permits it, then \
+ask Claude to build the reference data (a few minutes, no licence). Ask Claude to \
+run `diagnose` if something does not work. See SECURITY.md for what the agent can \
+change and what leaves your machine.
 
 Unofficial: codev-mcp is not made, endorsed or supported by Keysight Technologies \
 (CODE V's owner since October 2025) or Synopsys (its previous owner). CODE V is a \

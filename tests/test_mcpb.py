@@ -38,6 +38,13 @@ def test_bundle_contents_and_manifest(build_mcpb, tmp_path):
     assert "Keysight" in m["long_description"]
 
 
+def test_description_says_the_manual_and_glass_tools_start_off(build_mcpb):
+    # Off by default since 0.3.0 (#21): the description must not tell users to build the reference data first.
+    text = build_mcpb.LONG_DESCRIPTION
+    assert "Manual and glass tools" in text and "off by default" in text and "4.4" in text
+    assert "run `build_reference_data` once" not in text
+
+
 def test_bundle_is_reproducible(build_mcpb, tmp_path):
     _, sha1 = build_mcpb.build(tmp_path / "a")
     _, sha2 = build_mcpb.build(tmp_path / "b")
