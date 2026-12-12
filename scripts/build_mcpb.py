@@ -133,6 +133,7 @@ def manifest(version: str, tools: list[dict]) -> dict:
                     "CODEV_IDLE_MINUTES": "${user_config.idle_minutes}",
                     "CODEV_MCP_DATA": "${user_config.data_folder}",
                     "CODEV_DIR": "${user_config.codev_dir}",
+                    "CODEV_REFERENCE_TOOLS": "${user_config.reference_tools}",
                 },
             },
         },
@@ -161,6 +162,15 @@ def manifest(version: str, tools: list[dict]) -> dict:
                 "title": "CODE V install folder",
                 "description": "Used only to build the reference data. Leave blank to find it from CODE V's COM "
                                "registration.",
+                "required": False,
+            },
+            "reference_tools": {
+                "type": "boolean",
+                "title": "Manual and glass tools",
+                "description": "Off by default. Sends CODE V's manual and glass catalog data to Claude, which "
+                               "Keysight's CODE V licence (EULA section 4.4) may not allow. Turn on only if your "
+                               "licence permits it.",
+                "default": False,
                 "required": False,
             },
         },

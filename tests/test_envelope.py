@@ -55,6 +55,7 @@ def fake_server(tmp_path, monkeypatch):
     """The server's engine replaced by the fake, with its own data folder and no real system checks."""
     monkeypatch.setenv("CODEV_MCP_DATA", str(tmp_path / "data"))
     monkeypatch.delenv("CODEV_DIR", raising=False)
+    monkeypatch.setenv("CODEV_REFERENCE_TOOLS", "true")  # off by default (#21); test_reference_gate covers off
     monkeypatch.setattr(build_data, "background", build_data.BackgroundBuild())
     monkeypatch.setattr(doctor, "run", lambda engine=False: [doctor.Check("python", "PASS", "fine")])
     eng = CodeVEngine(start_dir=str(tmp_path / "work"), com_factory=Factory(), locator_factory=Locator())

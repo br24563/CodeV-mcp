@@ -22,9 +22,11 @@ def payload(result) -> dict:
 
 async def main() -> int:
     # Pass the full environment: the SDK's default is a trimmed one, which drops
-    # the licence-server variable CODE V needs.
+    # the licence-server variable CODE V needs. The manual and glass tools are
+    # off by default; this script is not an AI client, so it turns them on.
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "codev_mcp"], env=dict(os.environ)
+        command=sys.executable, args=["-m", "codev_mcp"],
+        env={**os.environ, "CODEV_REFERENCE_TOOLS": "true"},
     )
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:

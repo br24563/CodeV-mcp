@@ -63,8 +63,12 @@ CODE V is stopped after a period without tool calls to free the licence seat
 result carries `session_notice`, read it.
 
 If something does not work (CODE V will not start, files go missing), call
-`diagnose`. If `search_manual` or `lookup_glass` say the reference data is not
-built, `build_reference_data` builds it in a few minutes without a licence.
+`diagnose`. The manual and glass tools (`search_manual`, `read_manual_page`,
+`lookup_glass`, `search_glass`, `build_reference_data`) are off unless the user
+turns on the CODEV_REFERENCE_TOOLS setting; while off they say so, and the
+choice is the user's under their CODE V licence. When on, if they say the
+reference data is not built, `build_reference_data` builds it in a few
+minutes without a licence.
 
 Use `run_command` for anything that finishes in seconds. Use
 `start_long_command` then `poll_long_command` for optimization (AUT),
@@ -639,6 +643,20 @@ def plot(
 
 # -- reference (no engine, no licence) ---------------------------------------
 
+REFERENCE_OFF = (
+    "The manual and glass tools are off. Keysight's CODE V licence (EULA §4.4) bars using CODE V's "
+    "documentation and data as prompt input to generative AI, and these tools send exactly that, so "
+    "codev-mcp leaves them off unless the user turns on the 'Manual and glass tools' setting "
+    "(CODEV_REFERENCE_TOOLS). Whether to turn it on is the user's decision under their own CODE V licence."
+)
+
+
+def _reference_off() -> dict[str, Any] | None:
+    if settings.reference_tools():
+        return None
+    return {"ok": False, "error_detail": REFERENCE_OFF, "setting": "CODEV_REFERENCE_TOOLS"}
+
+
 
 @mcp.tool(annotations=_read_only())
 def reference_status() -> dict[str, Any]:
@@ -647,6 +665,7 @@ def reference_status() -> dict[str, Any]:
     While or after `build_reference_data` runs in this server, `build` reports it.
     """
     out = reference.status()
+    out["reference_tools_enabled"] = settings.reference_tools()
     if build_data.background.status()["state"] != "not started":
         out["build"] = build_data.background.status()
     return out
@@ -668,6 +687,8 @@ def build_reference_data(codev_dir: str | None = None, rebuild: bool = False,
     `codev_dir` is the CODE V install folder; by default it comes from the
     CODE V install folder setting, else from CODE V's COM registration.
     """
+    if off := _reference_off():
+        return off
     bg = build_data.background
     if bg.running:
         bg.wait(min(max(wait_seconds, 0), 60))
@@ -721,13 +742,13 @@ def search_manual(query: str, section: str | None = None, limit: int = 8) -> dic
     `macroplus`, `lens_system`, `api` (see `reference_status`). Works without
     a CODE V session.
     """
-    return reference.search_manual(query, section, limit)
+    return _reference_off() or reference.search_manual(query, section, limit)
 
 
 @mcp.tool(annotations=_read_only())
 def read_manual_page(page_id: int, offset: int = 0, max_chars: int = 6000) -> dict[str, Any]:
     """Text of one help page. Long pages come in chunks; pass `next_offset` to continue."""
-    return reference.read_manual_page(page_id, offset, max_chars)
+    return _reference_off() or reference.read_manual_page(page_id, offset, max_chars)
 
 
 @mcp.tool(annotations=_read_only())
@@ -737,7 +758,7 @@ def lookup_glass(name: str, catalog: str | None = None) -> dict[str, Any]:
     Accepts a bare name (`NBK7`) or CODE V's `NAME_CATALOG` form (`NBK7_SCHOTT`).
     Suggests similar names when there is no exact match. Works without a session.
     """
-    return reference.lookup_glass(name, catalog)
+    return _reference_off() or reference.lookup_glass(name, catalog)
 
 
 @mcp.tool(annotations=_read_only())
@@ -756,6 +777,8 @@ def search_glass(
     the search, e.g. `["SCHOTT", "OHARA"]`. Discontinued glasses are left out
     unless `include_discontinued` is true; check `availability` before choosing.
     """
+    if off := _reference_off():
+        return off
     return reference.search_glass(
         nd, vd, nd_tolerance, vd_tolerance, catalogs, limit, include_discontinued
     )

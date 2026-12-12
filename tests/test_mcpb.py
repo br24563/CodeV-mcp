@@ -31,7 +31,7 @@ def test_bundle_contents_and_manifest(build_mcpb, tmp_path):
     assert f'"codev-mcp=={version}"' in z.read("pyproject.toml").decode()
     env = dict(m["server"]["mcp_config"]["env"])
     assert env.pop("CODEV_REQUIRE_APPROVAL") == "1"
-    assert set(env) == {"CODEV_IDLE_MINUTES", "CODEV_MCP_DATA", "CODEV_DIR"}
+    assert set(env) == {"CODEV_IDLE_MINUTES", "CODEV_MCP_DATA", "CODEV_DIR", "CODEV_REFERENCE_TOOLS"}
     assert {v.removeprefix("${user_config.").removesuffix("}") for v in env.values()} == set(m["user_config"])
     names = [t["name"] for t in m["tools"]]
     assert len(names) == 48 and "diagnose" in names and "build_reference_data" in names

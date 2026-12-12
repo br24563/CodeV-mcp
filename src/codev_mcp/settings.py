@@ -1,11 +1,12 @@
 """The server's settings, all read from environment variables.
 
 Every channel (the plugin, the Desktop Extension, a hand-written MCP config)
-passes the same three user settings:
+passes the same four user settings:
 
 - ``CODEV_IDLE_MINUTES``  idle timeout before CODE V is stopped (default 20, 0 = off)
 - ``CODEV_MCP_DATA``      data folder (default ``%USERPROFILE%\\codev-mcp``)
 - ``CODEV_DIR``           CODE V install folder, used only to build the reference data
+- ``CODEV_REFERENCE_TOOLS`` turn on the manual and glass tools (default off; EULA §4.4)
 
 and two advanced ones, ``CODEV_PROGID`` and ``CODEV_START_DIR``. The Desktop
 Extension also sets ``CODEV_REQUIRE_APPROVAL`` (see ``server._ask_meta``).
@@ -49,7 +50,21 @@ def idle_minutes() -> tuple[float, str | None]:
 
 def require_approval() -> bool:
     """CODEV_REQUIRE_APPROVAL: mark the risky tools as needing the user's approval on every call."""
-    return (env("CODEV_REQUIRE_APPROVAL") or "").lower() in ("1", "true", "yes", "on")
+    return _on("CODEV_REQUIRE_APPROVAL")
+
+
+def _on(name: str) -> bool:
+    return (env(name) or "").lower() in ("1", "true", "yes", "on")
+
+
+def reference_tools() -> bool:
+    """CODEV_REFERENCE_TOOLS: the manual and glass tools are on (default off).
+
+    Keysight's EULA (§4.4) bars using CODE V's documentation and data as
+    prompt input to generative AI, and these tools send exactly that, so the
+    user has to choose to turn them on.
+    """
+    return _on("CODEV_REFERENCE_TOOLS")
 
 
 def progid() -> str:

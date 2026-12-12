@@ -41,6 +41,14 @@
           "format": "filepath",
           "isRequired": false,
           "isSecret": false
+        },
+        {
+          "name": "CODEV_REFERENCE_TOOLS",
+          "description": "Turn on the manual and glass tools (default off): they send CODE V documentation and data to the AI, which Keysight's EULA section 4.4 may not allow",
+          "format": "boolean",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
         }
       ]
     }

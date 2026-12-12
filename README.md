@@ -144,8 +144,9 @@ trims it by default.
 
 ## First steps
 
-1. **Build the reference data.** Ask Claude to "build the CODE V reference
-   data".
+1. **Decide whether to turn on the manual and glass tools.** They are off by
+   default; see [Manual and glass tools](#manual-and-glass-tools). If you
+   turn them on, ask Claude to "build the CODE V reference data".
    - `build_reference_data` indexes your CODE V help and loads your glass
      catalogs into the data folder. It takes a few minutes and no licence.
    - Until it is built, manual search and glass lookup say so; everything else
@@ -174,7 +175,7 @@ trims it by default.
 
 ## Settings
 
-The Desktop extension and the plugin offer three settings. Other clients set
+The Desktop extension and the plugin offer four settings. Other clients set
 the same names as environment variables. A blank value means the default.
 
 | Setting | Variable | Default | Meaning |
@@ -182,6 +183,19 @@ the same names as environment variables. A blank value means the default.
 | Idle timeout (minutes) | `CODEV_IDLE_MINUTES` | `20` | Stop CODE V and free the licence seat after this long without a tool call; `0` turns it off |
 | Data folder | `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | Snapshots, plots and the reference data |
 | CODE V install folder | `CODEV_DIR` | from the COM registration | Used only to build the reference data |
+| Manual and glass tools | `CODEV_REFERENCE_TOOLS` | off | Turns on `search_manual`, `read_manual_page`, `lookup_glass`, `search_glass` and `build_reference_data`; see below |
+
+### Manual and glass tools
+
+These five tools are off unless you turn them on: `search_manual`,
+`read_manual_page`, `lookup_glass`, `search_glass` and `build_reference_data`.
+They send text from the CODE V help and data from the glass catalogs to
+Claude. Keysight's current CODE V licence (EULA section 4.4) bars using the
+software, which it defines to include its documentation and data, as prompt
+input to generative AI. Whether that covers these tools has not been settled
+with Keysight, so codev-mcp leaves the choice to you: turn the setting on
+only if your own CODE V licence allows it. While they are off they return
+`ok: false` and name the setting.
 
 Keep the data folder out of `%LOCALAPPDATA%` and `%APPDATA%`. Inside the Claude
 desktop app, Windows redirects new folders there into the app's private

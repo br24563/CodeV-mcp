@@ -20,6 +20,7 @@ def install(tmp_path, monkeypatch):
         glasses=ONE_GLASS.format(name="TESTBK7", avail="0", coeffs=coeffs, replacement="")))
     monkeypatch.setenv("CODEV_MCP_DATA", str(tmp_path / "data"))
     monkeypatch.delenv("CODEV_DIR", raising=False)
+    monkeypatch.setenv("CODEV_REFERENCE_TOOLS", "true")  # off by default (#21)
     monkeypatch.setattr(build_data, "background", build_data.BackgroundBuild())
     return root
 
