@@ -134,8 +134,9 @@ To release:
 
 1. Raise the version in `pyproject.toml`, `src/codev_mcp/__init__.py`,
    `server.json` (both fields), `.claude-plugin/plugin.json` (the version and
-   the `uvx` pin) and the README's `uvx` examples. `tests/test_versions.py`
-   fails if any of them differ.
+   the `uvx` pin) and the README's `uvx` examples, then run `uv lock` so
+   `uv.lock` records it. `tests/test_versions.py` and `tests/test_lock.py`
+   fail if any of them differ.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`
    and start a new, empty `## [Unreleased]` above it. That entry becomes the
    GitHub release notes (`scripts/release_notes.py`), and the release stops

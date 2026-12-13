@@ -56,6 +56,14 @@ def pins(lines: list[str]) -> set[tuple[str, str]]:
     return out
 
 
+def test_lock_matches_the_project_version():
+    # A version bump without `uv lock` makes CI's `uv sync --locked` fail.
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    [codev] = [p for p in lock["package"] if p["name"] == "codev-mcp"]
+    assert codev["version"] == project["version"]
+
+
 def test_lock_covers_the_runtime_dependencies():
     names = {n for n, _ in runtime_closure()}
     assert {"mcp", "pillow", "pywin32", "pydantic"} <= names

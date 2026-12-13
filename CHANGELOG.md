@@ -6,6 +6,8 @@ described in the README's Support section.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Added
 
 - A local log in the data folder's `logs` folder: each tool call (name,
