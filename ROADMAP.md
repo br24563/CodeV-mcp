@@ -51,8 +51,8 @@ Works reliably on other lenses and other machines.
 - [x] `codev-mcp-doctor`: checks install, COM registration, AppData
       redirection, data folder, reference data, leftover processes, and
       optionally the licence (`--engine`).
-- [x] Contribution sign-off (DCO), so a later handover stays simple. No
-      commit so far carries the line; CI enforcement is in Phase 4.
+- [x] Contribution sign-off (DCO), so a later handover stays simple.
+      Commits up to 0.2.1 lack it; CI has enforced it since (Phase 4, #29).
 
 **Done when** CI runs on every push, a second machine installs from PyPI, and
 the live suite passes on both CODE V versions.
@@ -147,21 +147,26 @@ review with no terminal step, and the Registry listing is live.
 
 What Keysight and a consulting client will judge the project on. Order:
 
-- [ ] Close the command-injection paths in tools that are not on the ask
+- [x] Close the command-injection paths in tools that are not on the ask
   list: `plot` settings, the `glass` argument of `set_surface` and
-  `insert_surface`, and the `open_lens` path (#20).
-- [ ] Turn the manual and glass tools off by default, with a setting that
-  turns them on and a README note on EULA §4.4 (#21).
-- [ ] The clean-install trial (#14, Phase 3's done test).
-- [ ] Trustworthy releases: a lockfile, a signed `.mcpb`, a CHANGELOG, a
-  supported-versions and support statement in the README (the two latest
-  CODE V releases, Windows 10 and 11), and a release checklist that requires
-  the live suite to pass on both CODE V releases (this closes Phase 1's
-  second-version item) (#22, #23, #24, #25).
-- [ ] Reliability: per-call timeouts, `isError` on failed calls, local
-  rotating logs and a support bundle from `diagnose` that the user sends by
-  hand. No telemetry (#26, #27, #28).
-- [ ] DCO sign-off enforced in CI from the next commit on (#29).
+  `insert_surface`, and the `open_lens` path (#20, in 0.3.0).
+- [x] Turn the manual and glass tools off by default, with a setting that
+  turns them on and a README note on EULA §4.4 (#21, in 0.3.0).
+- [ ] The clean-install trial (#14, Phase 3's done test), now on 0.4.0.
+- Trustworthy releases:
+  - [x] A lockfile, with the locked versions installed by every channel
+    (#22, in 0.4.0).
+  - [x] A CHANGELOG that is also each release's notes, and a support
+    statement in the README: the two latest CODE V releases, Windows 10
+    and 11 (#24).
+  - [ ] A signed `.mcpb` (#23; needs a code-signing certificate).
+  - [ ] A release checklist that requires the live suite to pass on both
+    CODE V releases; this closes Phase 1's second-version item (#25).
+- [x] Reliability, in 0.4.0: per-call deadlines with recovery from a hung
+  session (#26), `isError` on failed calls (#27), and local rotating logs
+  with `export_support_bundle`, which the user sends by hand. No telemetry
+  (#28).
+- [x] DCO sign-off enforced in CI (#29).
 - [x] GitHub issues for the Phase 2 trial's still-open points (7, 9 to 15):
   #30 to #37.
 
