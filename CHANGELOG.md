@@ -6,7 +6,7 @@ described in the README's Support section.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-12
+## [0.4.0] - 2026-12-16
 
 ### Added
 
