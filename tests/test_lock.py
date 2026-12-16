@@ -94,6 +94,13 @@ def test_desktop_extension_carries_the_constraints(build_mcpb, tmp_path):
     assert bundle["tool"]["uv"]["constraint-dependencies"] == constraint_lines()
 
 
+def test_release_builds_the_extension_in_the_locked_environment():
+    # build_mcpb imports the server, so it needs mcp: only the uv environment has it (0.4.0's first run failed).
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    [line] = [ln for ln in text.splitlines() if "scripts/build_mcpb.py" in ln and "--out" in ln]
+    assert line.strip().startswith("uv run --frozen"), line
+
+
 def test_ci_tests_the_locked_set():
     for workflow in ("ci.yml", "release.yml"):
         text = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")

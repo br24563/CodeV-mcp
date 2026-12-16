@@ -50,9 +50,9 @@ jobs:
           # MCPB's v0.4 manifest schema, pinned to a commit.
           SCHEMA_URL: https://raw.githubusercontent.com/modelcontextprotocol/mcpb/1dbbffc9727637a9bb4b7a796bdd45781ef9c22c/schemas/mcpb-manifest-v0.4.schema.json
         run: |
-          python -m pip install jsonschema
           curl --fail --silent --show-error --location -o mcpb-schema.json "$SCHEMA_URL"
-          python scripts/build_mcpb.py --out mcpb --schema mcpb-schema.json
+          # In the locked environment from the test step: the build imports the server.
+          uv run --frozen --with jsonschema python scripts/build_mcpb.py --out mcpb --schema mcpb-schema.json
       - uses: actions/upload-artifact@v4
         with:
           name: dist
