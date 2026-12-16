@@ -1,0 +1,28 @@
+name: Sign-off
+
+# Every commit a push or pull request adds must carry its author's DCO
+# sign-off (CONTRIBUTING.md, "Sign your commits"). See scripts/check_signoff.py.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history, to list the new commits
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Every new commit is signed off by its author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/check_signoff.py "$BASE" "$HEAD"

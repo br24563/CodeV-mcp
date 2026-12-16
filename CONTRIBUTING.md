@@ -209,5 +209,14 @@ licence (Apache-2.0). Add it with:
 git commit -s
 ```
 
+The sign-off must use the same email as the commit's author. The Sign-off
+workflow (`scripts/check_signoff.py`) checks every commit a push or pull
+request adds, and fails naming any that lack one. To sign off commits you
+have already made, run `git rebase --signoff <base>`.
+
+The commits up to 0.2.1 (`039a67c`, "Prepare 0.2.1") carry no sign-off. All
+of them were written by the maintainer, Brendan Ryan, and the check exempts
+them.
+
 This keeps the provenance of every contribution clear, which matters if the
 project is later maintained by or with another organization.

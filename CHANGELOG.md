@@ -6,6 +6,10 @@ described in the README's Support section.
 
 ## [Unreleased]
 
+### Changed
+
+- CI checks that every new commit carries its author's DCO sign-off (#29).
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
