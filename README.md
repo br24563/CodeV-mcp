@@ -137,10 +137,12 @@ An ask rule still asks in `bypassPermissions` mode. Setting
 mode. In a headless run (`claude -p`) there is no one to ask, so those calls
 are denied.
 
-**Any client:** pass the full environment through to the server. CODE V finds
-its licence server through environment variables, so a trimmed environment
-gives "Cannot connect to license server". The Python SDK's `stdio_client`
-trims it by default.
+**Any client:** CODE V finds its licence server through environment variables
+(`SNPSLMD_LICENSE_FILE` or `LM_LICENSE_FILE`). Some clients trim the
+environment they pass, as the Python SDK's `stdio_client` does by default. If
+either variable is missing, codev-mcp uses the value set in Windows (yours
+first, then the machine's). If yours is set only in a shell or script, pass it
+through to the server.
 
 ## First steps
 
@@ -325,9 +327,11 @@ is also marked `isError`, so clients and their logs show the call as failed.
 
 ## Troubleshooting
 
-- **"Cannot connect to license server":** the client started the server with
-  a trimmed environment. Pass the full environment through (see
-  [Other MCP clients](#other-mcp-clients)).
+- **"Cannot connect to license server":** CODE V did not reach a licence
+  server. If the message shows `localhost` and yours is elsewhere, set
+  `SNPSLMD_LICENSE_FILE` in Windows' environment variables, or pass it to the
+  server (see [Other MCP clients](#other-mcp-clients)). Otherwise check that
+  the server is up, and your VPN if it needs one.
 - **Licence error naming a CODE V version:** each version needs its own
   licence feature.
 - **The wrong CODE V version runs:** which install runs is decided by the COM

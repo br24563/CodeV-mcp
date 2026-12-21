@@ -23,6 +23,8 @@ from pathlib import Path
 
 DEFAULT_IDLE_MINUTES = 20.0
 DEFAULT_PROGID = "CodeV.Application"
+# Where CODE V's licensing (FlexNet, Synopsys' vendor daemon) looks for its licence server.
+LICENSE_VARS = ("SNPSLMD_LICENSE_FILE", "LM_LICENSE_FILE")
 
 
 def env(name: str) -> str | None:
@@ -34,6 +36,49 @@ def env(name: str) -> str | None:
     if not value or (value.startswith("${") and value.endswith("}")):
         return None
     return value
+
+
+def restore_license_env() -> list[str]:
+    """Set the licence variables this process lacks from the ones stored in Windows; return their names.
+
+    CODE V inherits this process's environment and finds its licence server
+    there. Some MCP clients start servers with a trimmed environment, which
+    drops the variables, and CODE V then looks for a server on this machine.
+    A variable the client did pass is left alone.
+    """
+    restored = []
+    for name in LICENSE_VARS:
+        if name not in os.environ:
+            value = _stored_env(name)
+            if value:
+                os.environ[name] = value
+                restored.append(name)
+    return restored
+
+
+def _env_keys() -> tuple:
+    """Registry keys holding the user's and the machine's variables; the user's win, as in Windows."""
+    import winreg
+
+    return ((winreg.HKEY_CURRENT_USER, "Environment"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"))
+
+
+def _stored_env(name: str) -> str | None:
+    """A variable's value as Windows stores it, or None. Always None off Windows."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    for hive, path in _env_keys():
+        try:
+            with winreg.OpenKey(hive, path) as key:
+                value, _ = winreg.QueryValueEx(key, name)
+        except OSError:
+            continue
+        if value:
+            return winreg.ExpandEnvironmentStrings(str(value))
+    return None
 
 
 def idle_minutes() -> tuple[float, str | None]:
