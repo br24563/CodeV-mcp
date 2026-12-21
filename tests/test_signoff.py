@@ -96,3 +96,10 @@ def test_ci_runs_the_check_on_pushes_and_pull_requests():
     text = (ROOT / ".github" / "workflows" / "signoff.yml").read_text(encoding="utf-8")
     assert "scripts/check_signoff.py" in text and "pull_request" in text and "push" in text
     assert "fetch-depth: 0" in text
+
+
+def test_ci_unit_tests_see_the_whole_history():
+    # In a shallow clone, a pull request's merge commit has no parents, so it looks like an unsigned commit.
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    unit = text.split("\n  unit:")[1].split("\n  package:")[0]
+    assert "fetch-depth: 0" in unit
