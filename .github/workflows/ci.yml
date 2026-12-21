@@ -18,6 +18,8 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # test_signoff checks the history, and must recognise a pull request's merge commit
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
