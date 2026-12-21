@@ -10,6 +10,13 @@ described in the README's Support section.
 
 - CI checks that every new commit carries its author's DCO sign-off (#29).
 
+### Fixed
+
+- CODE V finds its licence server when the MCP client starts the server with a
+  trimmed environment: missing `SNPSLMD_LICENSE_FILE` and `LM_LICENSE_FILE`
+  are read from the variables set in Windows. Before, CODE V looked on
+  `localhost` and failed with "Cannot connect to license server".
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

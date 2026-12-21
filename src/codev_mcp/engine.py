@@ -372,6 +372,11 @@ class CodeVEngine:
             raise RuntimeError("The attached CODE V window is no longer connected. Call attach_to_window "
                                "again, or detach_from_window to go back to a background session.")
         os.makedirs(self.start_dir, exist_ok=True)
+        restored_vars = settings.restore_license_env()
+        if restored_vars:
+            # Names only: the values name the user's licence server.
+            LOGGER.info("licence variables missing from the environment, taken from Windows: %s",
+                        ", ".join(restored_vars))
         reaped = orphans.reap() if self._com_factory is None else []
         before = procs.pids("cvgui.exe") if self._com_factory is None else set()
         cv = None
