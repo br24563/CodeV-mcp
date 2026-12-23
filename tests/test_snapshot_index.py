@@ -67,3 +67,35 @@ def test_an_index_that_cannot_be_opened_is_never_replaced(eng, monkeypatch):
         for r in (snapshots.list_snapshots(eng), snapshots.delete_snapshot(eng, "one")):
             assert r["ok"] is False and "index" in r["error_detail"]
     assert _labels(eng) == ["one"]
+
+
+@pytest.mark.parametrize("failure", ["silent", "error", "crash"])
+def test_an_overwrite_that_codev_did_not_write_is_a_failure_and_keeps_the_old_snapshot(eng, failure):
+    snapshots.save_snapshot(eng, "one", "first", False)
+    file = Path(eng.start_dir) / "snapshots" / "one.len"
+    file.write_bytes(b"the first lens")
+    command = eng.fake.Command
+
+    def broken(text):
+        if not text.startswith("sav "):
+            return command(text)
+        if failure == "error":
+            file.write_bytes(b"half a le")
+            eng.fake._events.OnCodeVError("Error: disk full")
+        elif failure == "crash":
+            raise OSError("the call failed")
+        return "Command End:"
+    eng.fake.Command = broken
+    eng.fake.surfaces[1]["thi"] = 9.0
+    r = snapshots.save_snapshot(eng, "one", "second", True)
+    assert r["ok"] is False and "label" not in r
+    assert file.read_bytes() == b"the first lens" and [p.name for p in file.parent.glob("one*")] == ["one.len"]
+    [listed] = snapshots.list_snapshots(eng)["snapshots"]
+    assert listed["note"] == "first" and listed["file_present"] is True
+
+
+def test_an_overwrite_leaves_only_the_new_file(eng):
+    snapshots.save_snapshot(eng, "one", "first", False)
+    assert snapshots.save_snapshot(eng, "one", "second", True)["ok"]
+    assert [p.name for p in (Path(eng.start_dir) / "snapshots").glob("one*")] == ["one.len"]
+    assert snapshots.list_snapshots(eng)["snapshots"][0]["note"] == "second"

@@ -10,6 +10,9 @@ import asyncio
 import json
 import logging
 import logging.handlers
+import os
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -83,3 +86,72 @@ def test_support_bundle_is_marked_as_writing_a_file_not_destroying(fake_server):
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
     a = tools["export_support_bundle"].annotations
     assert a.read_only_hint is False and a.destructive_hint is False
+
+
+WRITER = """
+import sys
+from codev_mcp import logs
+logs.MAX_BYTES, logs.BACKUPS = 4000, 200
+logs.setup()
+print("ready", flush=True)
+sys.stdin.readline()
+for i in range(300):
+    logs.LOGGER.info("entry %s-%d", sys.argv[1], i)
+logs.close()
+"""
+
+
+def _entries(folder: Path) -> list[str]:
+    return [line.split("entry ")[1] for f in folder.glob("codev-mcp.log*")
+            for line in f.read_text(encoding="utf-8").splitlines() if "entry " in line]
+
+
+def test_two_servers_sharing_the_log_lose_nothing_when_it_rotates(tmp_path):
+    env = {**os.environ, "CODEV_MCP_DATA": str(tmp_path), "PYTHONPATH": str(Path(logs.__file__).parents[1])}
+    writers = [subprocess.Popen([sys.executable, "-c", WRITER, name], env=env, text=True, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE) for name in "ab"]
+    for w in writers:
+        assert w.stdout.readline().strip() == "ready"
+    for w in writers:
+        w.stdin.write("\n")
+        w.stdin.flush()
+    assert [w.communicate(timeout=60)[1] for w in writers] == ["", ""]
+    assert sorted(_entries(tmp_path / "logs")) == sorted(f"{n}-{i}" for n in "ab" for i in range(300))
+    assert len(list((tmp_path / "logs").glob("codev-mcp.log.*"))) > 3  # it did rotate
+
+
+def test_a_log_that_another_program_holds_open_keeps_every_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEV_MCP_DATA", str(tmp_path))
+    monkeypatch.setattr(logs, "MAX_BYTES", 1000)
+    path = logs.setup()
+    try:
+        for i in range(60):
+            logs.LOGGER.info("entry %d", i)
+        older = sorted(p.name for p in path.parent.glob("codev-mcp.log.*"))
+        kept = _entries(path.parent)
+        with open(path, encoding="utf-8"):  # Windows then refuses to rename it
+            for i in range(60, 120):
+                logs.LOGGER.info("entry %d", i)
+        assert sorted(p.name for p in path.parent.glob("codev-mcp.log.*")) == older
+        assert set(_entries(path.parent)) == {*kept, *map(str, range(60, 120))}
+        logs.LOGGER.info("entry 120")
+        assert path.stat().st_size < 1000  # rotates again once it is free
+    finally:
+        logs.close()
+
+
+def test_an_older_log_held_open_loses_no_entry_either(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEV_MCP_DATA", str(tmp_path))
+    monkeypatch.setattr(logs, "MAX_BYTES", 1000)
+    monkeypatch.setattr(logs, "BACKUPS", 50)
+    path = logs.setup()
+    try:
+        for i in range(30):
+            logs.LOGGER.info("entry %d", i)
+        with open(f"{path}.1", encoding="utf-8"):
+            for i in range(30, 120):
+                logs.LOGGER.info("entry %d", i)
+        logs.LOGGER.info("entry 120")
+        assert sorted(_entries(path.parent), key=int) == [str(i) for i in range(121)]
+    finally:
+        logs.close()

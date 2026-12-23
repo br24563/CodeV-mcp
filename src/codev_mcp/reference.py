@@ -100,6 +100,10 @@ def _closes_connections(fn):
         _opened.cons = []
         try:
             return fn(*args, **kwargs)
+        except sqlite3.OperationalError:  # a locked file or a bad query, not damage
+            raise
+        except sqlite3.DatabaseError as exc:
+            return _damaged(exc)
         finally:
             for con in _opened.cons:
                 con.close()
@@ -109,6 +113,13 @@ def _closes_connections(fn):
 
 def _unavailable(what: str) -> dict:
     return {"ok": False, "unavailable": True, "error": f"The {what} reference data is not built. {BUILD_HINT}"}
+
+
+def _damaged(exc: Exception) -> dict:
+    return {"ok": False, "built": False, "damaged": True, "database": str(db_path()),
+            "error_detail": f"The reference database {db_path()} is damaged ({exc}). Build it again with the "
+                            "`build_reference_data` tool (or `codev-mcp-build-data` in a terminal); it takes a few "
+                            "minutes and no licence."}
 
 
 def _has_table(con: sqlite3.Connection, name: str) -> bool:
@@ -121,6 +132,8 @@ def status() -> dict:
     if con is None:
         return {"ok": True, "built": False, "database": str(db_path()), "hint": BUILD_HINT}
     with con:
+        if not _has_table(con, "meta"):  # an empty or foreign file; every build has it
+            return _damaged(ValueError("it holds no reference data"))
         meta = dict(con.execute("SELECT key, value FROM meta").fetchall())
         out: dict[str, Any] = {
             "ok": True,

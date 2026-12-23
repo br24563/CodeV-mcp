@@ -53,6 +53,14 @@ described in the README's Support section.
   file: saving `base` over `Base` needs `overwrite`.
 - A damaged snapshot index is rebuilt from the snapshot files and kept beside
   the new one. An index that cannot be opened is never replaced.
+- Overwriting a snapshot that CODE V then fails to write is reported as a
+  failure, and the earlier snapshot is kept.
+- `monte_carlo` stopped before its first trial finishes says so instead of
+  failing with a division by zero.
+- `diagnose`, `reference_status` and the manual and glass tools report a
+  damaged `reference.db` and how to rebuild it. `diagnose` used to crash.
+- Two servers sharing a log no longer lose entries, or older log files, when
+  it rotates.
 
 ## [0.4.0] - 2026-12-16
 

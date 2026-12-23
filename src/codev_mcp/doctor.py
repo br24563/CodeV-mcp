@@ -202,6 +202,10 @@ def check_reference() -> Check:
     from codev_mcp import reference
 
     st = reference.status()
+    if st.get("damaged"):
+        return Check("reference data", WARN, f"damaged ({st['database']})",
+                     "Build it again with the build_reference_data tool or codev-mcp-build-data; until then manual "
+                     "search and glass lookup are unavailable.")
     if not st.get("built"):
         return Check("reference data", WARN, f"not built ({st['database']})",
                      "Use the build_reference_data tool or run codev-mcp-build-data; until then manual search and "

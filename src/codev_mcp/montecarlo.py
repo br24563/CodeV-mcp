@@ -290,8 +290,13 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
                               "tolerances": job["tolerances"], "seconds": round(time.time() - job["started"], 1)}
     if paths["dat"].is_file():
         try:
-            report.update(summarize(parse_dat(paths["dat"].read_text(encoding="utf-8", errors="replace")),
-                                    listing, job["threshold"]))
+            dat = parse_dat(paths["dat"].read_text(encoding="utf-8", errors="replace"))
+            if dat["trials"]:
+                report.update(summarize(dat, listing, job["threshold"]))
+            else:
+                report["ok"] = False
+                report["trials"] = 0
+                report["error_detail"] = "The run ended before its first trial finished, so there are no figures."
         except (ValueError, IndexError) as exc:
             report["ok"] = False
             report["error_detail"] = f"Could not read TOLMONTE's data file: {exc}"
