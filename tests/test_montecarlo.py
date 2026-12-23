@@ -236,3 +236,19 @@ def test_a_lens_that_cannot_be_put_back_is_reported_and_its_copy_kept(make_engin
     rep = _start(eng, None)
     assert rep["ok"] is False and "could not be put back" in rep["error_detail"]
     assert Path(rep["restore_problem"]["copy"]).is_file() and "put back as it was" not in rep["note"]
+
+
+def test_a_run_stopped_before_its_first_trial_says_so(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _ready(factory)
+    header = "\n".join(dat().splitlines()[:4]) + "\n"  # TOLMONTE writes it before the trials
+
+    def write_header(text):
+        lens = text.split('"')[1]
+        Path(lens).with_suffix(".dat").write_text(header, encoding="utf-8")
+    fake.on_async = write_header
+    rep = _start(eng, None)
+    assert rep["ok"] is False and "first trial" in rep["error_detail"]
+    assert "before-monte-carlo" in fake.commands[-1] and "put back" in rep["note"]
+    assert not list(montecarlo._folder(eng).iterdir())

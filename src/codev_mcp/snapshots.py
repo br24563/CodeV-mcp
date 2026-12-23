@@ -206,9 +206,24 @@ def save_in(engine: CodeVEngine, ops: Ops, label: str | None, note: str | None, 
 
     path = _dir(engine) / f"{name}.len"
     fp = fingerprint(ops)
-    r = ops.cmd(f'sav "{path}"')
-    if r["errors"] or not path.is_file():
-        return {"ok": False, "error_detail": "CODE V did not write the snapshot file.", "codev_errors": r["errors"]}
+    # Set the file being replaced aside: it shows whether CODE V wrote a new
+    # one, and it goes back if not.
+    aside = path.with_suffix(".old")
+    if path.is_file():
+        path.replace(aside)
+    written = False
+    try:
+        r = ops.cmd(f'sav "{path}"')
+        written = not r["errors"] and path.is_file()
+    finally:
+        if written:
+            aside.unlink(missing_ok=True)
+        elif aside.is_file():
+            aside.replace(path)
+    if not written:
+        kept = f" The earlier snapshot {existing!r} is unchanged." if existing is not None else ""
+        return {"ok": False, "error_detail": f"CODE V did not write the snapshot file.{kept}",
+                "codev_errors": r["errors"]}
     for old in [k for k in index if k.lower() == name.lower()]:
         del index[old]  # the same file, whatever the case of its label
     index[name] = {
