@@ -1114,12 +1114,19 @@ def poll_long_command(wait_s: float = 5.0) -> dict[str, Any]:
 
 @mcp.tool(annotations=_changes(destructive=False, idempotent=True))
 def stop_long_command() -> dict[str, Any]:
-    """Ask CODE V to halt the running long command, then poll until it reports stopped.
+    """Ask CODE V to halt the running long command; `stopped` says whether it has.
 
-    The lens is left as the command had it when it stopped; restore the
-    automatic snapshot taken at the start to undo it.
+    If not, poll until it reports stopped. The lens is left as the command had
+    it when it stopped; restore the automatic snapshot taken at the start to
+    undo it. After `monte_carlo`, call `get_monte_carlo_result`, which puts the
+    lens back. If CODE V misses the request, it is ended (`timed_out`).
     """
-    return engine.async_stop()
+    r = engine.async_stop()
+    if r.get("session_restarted") and montecarlo.pending(engine):
+        r["error_detail"] = ("CODE V did not act on the request to stop the run, so codev-mcp ended it. The run's figures "
+                             "are lost. Call get_monte_carlo_result: it starts CODE V again and puts back the lens "
+                             "from before the run.")
+    return r
 
 
 def _summary_values() -> dict[str, Any]:

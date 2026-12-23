@@ -250,6 +250,11 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
     return result(engine, wait_s)
 
 
+def pending(engine: CodeVEngine) -> bool:
+    """Whether a run has been started whose result, and the session's lens, are still to be collected."""
+    return id(engine) in _pending
+
+
 def result(engine: CodeVEngine, wait_s: float) -> dict:
     job = _pending.get(id(engine))
     if job is None:

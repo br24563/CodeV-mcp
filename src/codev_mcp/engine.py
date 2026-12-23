@@ -40,6 +40,11 @@ DEFAULT_CALL_DEADLINE_S = 300.0
 # run_command's own timeout_s plus this, so CODE V's CommandTimeout fires first.
 COMMAND_DEADLINE_GRACE_S = 30.0
 START_GIVEN_UP = "This start took too long and was given up on."
+# After asking a long command to stop: how long to watch it end, and when to
+# conclude that CODE V missed the request (see async_stop).
+STOP_WAIT_S = 5.0
+STOP_DEADLINE_S = 20.0
+POLL_EVERY_S = 0.1
 # After ending a hung CODE V, how long to let the stuck call fail and return.
 UNWIND_S = 30.0
 
@@ -935,11 +940,8 @@ class CodeVEngine:
         def fn() -> dict:
             if self.mode == "attached":
                 self._ensure_started()  # says so if the window is gone
-            if self._cv is not None:
-                if self._cv.IsExecutingCommand:
-                    self._cv.Wait(int(wait_ms))
-                if self._cv.IsExecutingCommand:
-                    return {"executing": True}
+            if self._cv is not None and self._still_executing(wait_ms / 1000.0):
+                return {"executing": True}
             if not self._long and self.mode == "background":
                 # Not worth starting CODE V for. (In an attached window, the user may have run one.)
                 return {"ok": False, "error_detail": "No long command has run in this CODE V session. If one was "
@@ -954,13 +956,46 @@ class CodeVEngine:
 
         return self._run(fn)
 
+    def _still_executing(self, wait_s: float) -> bool:
+        """Whether the long command is still running after up to ``wait_s`` seconds (COM thread).
+
+        Asks repeatedly rather than calling CODE V's Wait: while a macro such as
+        TOLMONTE runs, Wait ignores its limit and returns only when the macro
+        ends, which blocks every other call and can outlast the call deadline.
+        Always asks twice, as the first answer after a quiet spell can be out of date.
+        """
+        until = time.monotonic() + wait_s
+        if not self._cv.IsExecutingCommand:
+            return False
+        while True:
+            time.sleep(POLL_EVERY_S)
+            if not self._cv.IsExecutingCommand:
+                return False
+            if time.monotonic() >= until:
+                return True
+
     def async_stop(self) -> dict:
+        """Ask the long command to stop, and see whether it did.
+
+        CODE V ignores a stop that lands at the wrong moment of a macro (seen
+        with TOLMONTE, just over a second into the run), and then answers
+        nothing, not even another stop, until the macro ends by itself. That
+        can take hours, so this call has a short deadline of its own.
+        """
+
         def fn() -> dict:
+            if self.mode == "background" and self._cv is None:
+                return {"stop_requested": False, "note": "No CODE V session is running, so there is nothing to stop."}
             self._ensure_started()
             self._cv.StopCommand()
-            return {"stop_requested": True}
+            return {"stop_requested": True, "stopped": not self._still_executing(STOP_WAIT_S)}
 
-        return self._run(fn)
+        r = self._run(fn, STOP_DEADLINE_S)
+        if r.get("timed_out") and r.get("session_restarted"):
+            r["error_detail"] = ("CODE V did not act on the request to stop the run, so codev-mcp ended it. The run's "
+                                 "result and the lens in that session are lost: restore the snapshot taken before the "
+                                 "run with restore_snapshot (see list_snapshots), or use open_lens.")
+        return r
 
 
 class CodeVError(Exception):

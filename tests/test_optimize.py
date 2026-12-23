@@ -192,10 +192,15 @@ def test_a_run_whose_session_died_is_a_failure(make_engine):
         cv.killed.set()
     eng._kill_codev = kill
 
-    def hang(ms):
+    def hang():
         fake.killed.wait(20)
         raise OSError("(-2147023170, 'The remote procedure call failed.', None, None)")
-    fake.Wait = hang
+    poll = eng.async_poll
+
+    def hang_when_polled(ms):
+        fake.on_read = hang
+        return poll(ms)
+    eng.async_poll = hang_when_polled
     r = optimize.run(eng, 20, variables=None, release_solves=False, **SPEC)
     assert r["ok"] is False and "did not finish" in r["error_detail"] and "did not answer" in r["error_detail"]
     assert r["snapshot"].startswith("auto-") and r["snapshot"] in r["error_detail"]

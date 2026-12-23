@@ -51,6 +51,7 @@ class FakeCodeV:
         self.async_text: str | None = None  # listing an AsyncCommand produces
         self._held: list[str] = []  # warnings CODE V hands over only on the next request
         self.on_async = None  # optional callable(text), e.g. to write files a macro would
+        self.on_read = None  # optional callable(), run by each IsExecutingCommand read
         # object, two surfaces of one element, image
         self.surfaces = [
             {"rdy": FLAT, "thi": 1e10, "gla": "", "cir": None},
@@ -298,10 +299,14 @@ class FakeCodeV:
 
     @property
     def IsExecutingCommand(self) -> bool:  # noqa: N802
+        if self.on_read is not None:
+            self.on_read()
         return time.monotonic() < self._executing_until
 
     def Wait(self, ms: int) -> int:  # noqa: N802
-        time.sleep(max(0.0, min(ms / 1000.0, self._executing_until - time.monotonic())))
+        # While a macro such as TOLMONTE runs, CODE V ignores the limit.
+        while time.monotonic() < self._executing_until:
+            time.sleep(0.01)
         return 0
 
     @property

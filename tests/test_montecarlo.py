@@ -156,6 +156,16 @@ def test_bad_compensator(make_engine):
     assert rep["ok"] is False and "Compensator" in rep["error_detail"]
 
 
+def _from_first_poll(eng, fake, on_read):
+    """Set the fake's on_read once the run is polled, not while it is being started."""
+    poll = eng.async_poll
+
+    def armed(ms):
+        fake.on_read = on_read
+        return poll(ms)
+    eng.async_poll = armed
+
+
 def _start(eng, compensators):
     return montecarlo.start(eng, 4, "spot", None, "tan", None, compensators, None, 5)
 
@@ -213,10 +223,10 @@ def test_a_run_whose_session_died_is_a_failure_and_the_lens_comes_back(make_engi
     fake = _ready(factory)
     eng.call_deadline_s, eng._kill_codev = 1.0, lambda cv, pids: cv.killed.set()
 
-    def hang(ms):
+    def hang():
         fake.killed.wait(20)
         raise OSError("(-2147023170, 'The remote procedure call failed.', None, None)")
-    fake.Wait = hang
+    _from_first_poll(eng, fake, hang)
     rep = montecarlo.start(eng, 4, "spot", None, "tan", None, None, None, 20)
     assert rep["ok"] is False and "session ended" in rep["error_detail"]
     assert len(factory.instances) == 2 and "before-monte-carlo" in factory.last.commands[-1]

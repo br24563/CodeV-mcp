@@ -217,11 +217,17 @@ def test_a_session_that_dies_during_tor_is_reported_and_no_new_one_is_touched(ma
     def gone(*args):
         raise OSError("(-2147023174, 'The RPC server is unavailable.', None, None)")
 
-    def crash(ms):
+    def crash():
+        fake.on_read = None
         fake.EvaluateExpression = fake.Command = gone
         fake.StopCommand()
         gone()
-    fake.Wait = crash
+    poll = eng.async_poll
+
+    def crash_when_polled(ms):
+        fake.on_read = crash
+        return poll(ms)
+    eng.async_poll = crash_when_polled
     r = tolerance.run(eng, "rms", None, "tan", 5, 20)
     assert r["ok"] is False and "stopped unexpectedly" in r["error_detail"] and r["command"].startswith("TOR")
     assert len(factory.instances) == 1
