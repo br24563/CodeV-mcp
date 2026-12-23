@@ -61,6 +61,14 @@ described in the README's Support section.
   damaged `reference.db` and how to rebuild it. `diagnose` used to crash.
 - Two servers sharing a log no longer lose entries, or older log files, when
   it rotates.
+- A `monte_carlo` run of more than 5 minutes is no longer ended partway with
+  its lens. CODE V's wait call ignores its time limit while TOLMONTE runs, so
+  the call deadline took a healthy run for a hung one. Other calls, such as
+  `stop_long_command`, now also get through during the run.
+- `stop_long_command` says whether the run has stopped. At some moments of a
+  TOLMONTE run CODE V ignores a stop and answers nothing until the run is
+  over; it is then ended after 20 seconds, and `get_monte_carlo_result` puts
+  the lens back.
 
 ## [0.4.0] - 2026-12-16
 
