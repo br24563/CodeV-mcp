@@ -30,6 +30,40 @@ _NOT_IN_PLOT = {
 }
 
 
+def one_line(text: str) -> tuple[str | None, str | None]:
+    """The command text as one line, or an error message.
+
+    CODE V runs only the first line of a command text and ignores the rest
+    without an error, so lines are joined with ``;`` as if each had been typed
+    on its own: ``!`` comments are dropped and a final ``&`` continues the
+    line. Text without a line break is returned as it is.
+    """
+    if "\n" not in text and "\r" not in text:
+        return text, None
+    joined = ""
+    continues = False
+    for line in text.splitlines():
+        quote = None
+        for i, ch in enumerate(line):
+            if quote:
+                quote = None if ch == quote else quote
+            elif ch in "\"'":
+                quote = ch
+            elif ch == "!":
+                line = line[:i]
+                break
+        if quote:
+            return None, (f"The line {line.strip()!r} has a quote ({quote}) that is not closed before the line break. "
+                          "CODE V reads a quoted text on one line only.")
+        line = line.strip()
+        more = line.endswith("&")
+        line = line.rstrip("&").rstrip() if more else line.strip("; \t")
+        if line:
+            joined += ("" if not joined else " " if continues else "; ") + line
+            continues = more
+    return joined, None
+
+
 def glass_error(name: str) -> str | None:
     stripped = name.strip()
     if stripped == "" or _GLASS.match(stripped):

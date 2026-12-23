@@ -133,8 +133,9 @@ def _constraint_values(ops: Ops, constraints: list[dict]) -> list[dict]:
                 row["deviation"] = float(f"{v - c['equals']:.6g}")
                 row["status"] = "met" if abs(v - c["equals"]) <= tol else f"off by {v - c['equals']:.6g}"
             else:
-                low_ok = c["min"] is None or v >= c["min"] - 1e-9
-                high_ok = c["max"] is None or v <= c["max"] + 1e-9
+                # An active limit is solved to the same residual as an equality.
+                low_ok = c["min"] is None or v >= c["min"] - EQUALITY_TOLERANCE * max(1.0, abs(c["min"]))
+                high_ok = c["max"] is None or v <= c["max"] + EQUALITY_TOLERANCE * max(1.0, abs(c["max"]))
                 row["status"] = "met" if low_ok and high_ok else "violated"
         rows.append(row)
     return rows
@@ -170,30 +171,59 @@ def _stop_reason(listing: str, history: list[float], cycles_limit: int | None) -
     return out
 
 
+def _undo(label: str) -> str:
+    return f"The lens from before is in snapshot {label!r}: restore_snapshot({label!r})."
+
+
+def _session_ended() -> dict:
+    return {"ok": False, "command": _last["command"], "snapshot": _last["snapshot"],
+            "error_detail": "The CODE V session that ran this optimization has ended, so its result is lost. "
+            + _undo(_last["snapshot"])}
+
+
 def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[dict] | None,
           thickness_limits: dict | None, field_weights: list[float] | None, error_function: str,
           cycles: int, release_solves: bool, min_improvement: float | None = None) -> dict:
     command, normalised = build_command(constraints, thickness_limits, field_weights, error_function, cycles,
                                         min_improvement)
+
+    def snapshot(ops: Ops) -> dict:
+        if ops.cv.IsExecutingCommand:
+            return {"ok": False, "error_detail": "A long command is already running."}
+        snap = snapshots.save_in(engine, ops, snapshots.auto_label(), f"before optimize: {command[:100]}", True)
+        if not snap.get("ok", True):
+            return {"ok": False, "error_detail": "Snapshot failed; optimization not started.", "snapshot": snap}
+        return snap
+
+    # Setting variables can delete solves and replace glasses with models, so
+    # the snapshot that undoes the run has to come before it.
+    snap: dict[str, Any] | None = None
     if variables:
+        snap = engine.with_ops(snapshot)
+        if not snap["ok"]:
+            return snap
         r = edits.set_variables(engine, variables, release_solves)
         if not r["ok"]:
-            return {**r, "ok": False, "note": "Variables could not be set; optimization not started."}
+            return {**r, "ok": False, "snapshot": snap["label"], "note": "Variables could not be set; optimization not "
+                    f"started. {_undo(snap['label'])}"}
 
     def fn(ops: Ops) -> dict:
+        nonlocal snap
         if ops.cv.IsExecutingCommand:
             return {"ok": False, "error_detail": "A long command is already running."}
         varying = edits.list_variables_in(ops)["variables"]
         if not varying:
-            return {"ok": False, "error_detail": "Nothing is variable. Pass variables, or use set_variables first."}
-        snap = snapshots.save_in(engine, ops, snapshots.auto_label(), f"before optimize: {command[:100]}", True)
-        if not snap.get("ok", True):
-            return {"ok": False, "error_detail": "Snapshot failed; optimization not started.", "snapshot": snap}
+            return {"ok": False, "error_detail": "Nothing is variable. Pass variables, or use set_variables first.",
+                    **({"snapshot": snap["label"]} if snap else {})}
+        if snap is None:
+            snap = snapshot(ops)
+            if not snap.get("ok", True):
+                return snap
         before = {"variables": _variable_values(ops), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
-        ops.cv.AsyncCommand(command)
+        engine.start_long(ops.cv, command)
         _last.clear()
         _last.update(command=command, constraints=normalised, before=before, snapshot=snap["label"],
-                     started=time.time(), cycles=int(cycles))
+                     started=time.time(), cycles=int(cycles), session=engine.session_id)
         return {"started": True, "command": command, "snapshot": snap["label"], "variable_count": len(varying)}
 
     return engine.with_ops(fn)
@@ -202,8 +232,12 @@ def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[d
 def result(engine: CodeVEngine, listing: str | None = None) -> dict:
     if not _last:
         return {"ok": False, "error_detail": "No optimization has been started by this server."}
+    if engine.session_lost(_last["session"]):
+        return _session_ended()  # said without starting CODE V
 
     def fn(ops: Ops) -> dict:
+        if engine.session_lost(_last["session"]):  # an idle release whose lens could not be restored
+            return _session_ended()
         if ops.cv.IsExecutingCommand:
             return {"executing": True, "elapsed_s": round(time.time() - _last["started"], 1)}
         text = listing if listing is not None else engine.command_output()
@@ -224,8 +258,8 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
             "constraints": _constraint_values(ops, _last["constraints"]),
             "efl": {"before": _last["before"]["efl"], "after": after["efl"]},
             **_stop_reason(text, history, _last.get("cycles")),
-            "note": f"Undo with restore_snapshot('{_last['snapshot']}'). Equality constraints count as met within "
-                    f"{EQUALITY_TOLERANCE:g} relative; each row gives its deviation.",
+            "note": f"Undo with restore_snapshot('{_last['snapshot']}'). Constraints count as met within "
+                    f"{EQUALITY_TOLERANCE:g} relative; each row gives the value reached.",
         }
         unmet = [c for c in out["constraints"] if c.get("status") not in ("met", "value not readable as a database item")]
         if unmet:
@@ -253,7 +287,13 @@ def run(engine: CodeVEngine, wait_s: float, **spec: Any) -> dict:
         poll = engine.async_poll(1000)
         errors += poll.get("errors", [])
         warnings += poll.get("warnings", [])
-        if not poll.get("executing"):
+        if engine.session_lost(_last["session"]) or not (poll.get("not_run") or "executing" in poll):
+            # No answer about the run: do not report on whatever lens is there now.
+            detail = poll.get("error_detail") or poll.get("exception") or "the CODE V session ended."
+            return {**poll, "ok": False, "command": started["command"], "snapshot": started["snapshot"],
+                    "errors": errors, "warnings": warnings,
+                    "error_detail": f"The optimization did not finish: {detail} {_undo(started['snapshot'])}"}
+        if poll.get("executing") is False:
             break
     r = result(engine)
     r["errors"] = errors + r.get("errors", [])

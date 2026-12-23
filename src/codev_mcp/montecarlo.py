@@ -34,6 +34,7 @@ METRICS = {
 # listing, write trial sequences, reference rays, accumulate, compensate the
 # nominal first, uniform 2D decenters. Trial values are read from the .dat file.
 OPTIONS = "NNNNNNNYN"
+FREEZE = "CCY SA 100; THC SA 100; GLC SA 100"
 CODES = edits.PARAMETER_CODES
 _pending: dict[int, dict[str, Any]] = {}
 
@@ -143,11 +144,35 @@ def summarize(dat: dict, listing: dict, threshold: float | None) -> dict[str, An
     return out
 
 
-def _paths(engine: CodeVEngine) -> dict[str, Path]:
+def _folder(engine: CodeVEngine) -> Path:
     folder = Path(engine.start_dir) / "tolerancing"
     folder.mkdir(parents=True, exist_ok=True)
-    return {"before": folder / "before-monte-carlo.len", "lens": folder / "monte-carlo.len",
-            "dat": folder / "monte-carlo.dat"}
+    return folder
+
+
+def _paths(engine: CodeVEngine) -> dict[str, Path]:
+    folder = _folder(engine)
+    lens = snapshots.work_copy(folder, "monte-carlo")
+    return {"before": snapshots.work_copy(folder, "before-monte-carlo"), "lens": lens, "dat": lens.with_suffix(".dat")}
+
+
+def _put_back(ops: Ops, paths: dict[str, Path], fingerprint: dict) -> dict[str, Any] | None:
+    """Restore the session's lens from the copy; what went wrong, or None."""
+    r = ops.cmd(f'res "{paths["before"]}"')
+    diffs = snapshots._differences(fingerprint, snapshots.fingerprint(ops))
+    if r["errors"] or diffs:
+        return {"errors": r["errors"], "differences": diffs[:10], "copy": str(paths["before"])}
+    return None
+
+
+def _clean(paths: dict[str, Path], keep_copy: bool) -> None:
+    """Delete a run's files; the copy of the session's lens is kept when it could not be put back."""
+    for key, path in paths.items():
+        if key != "before" or not keep_copy:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None, azimuth: str,
@@ -169,41 +194,58 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
             if not (isinstance(c.get("surface"), int) and 0 <= c["surface"] < last and c.get("parameter") in CODES):
                 return {"ok": False, "error_detail": f"Compensator {c} needs a surface 0..{last - 1} and a "
                         "parameter: radius, thickness or glass."}
-        for p in paths.values():
-            p.unlink(missing_ok=True)
+        paths["dat"].unlink(missing_ok=True)
         fingerprint = snapshots.fingerprint(ops)
         r = ops.cmd(f'sav "{paths["before"]}"')
         if r["errors"] or not paths["before"].is_file():
             return {"ok": False, "error_detail": "Could not save a copy of the lens.", "codev_errors": r["errors"]}
-        # Freeze everything, then vary only the compensators. Solves are kept,
-        # except on a compensator (varying a solved value replaces the solve).
-        ops.cmd("CCY SA 100; THC SA 100; GLC SA 100")
-        setup_warnings = []
-        for c in comps:
-            r = ops.cmd(f"{CODES[c['parameter']]} S{c['surface']} 0")
-            setup_warnings += r["warnings"]
-        # Informational only: what TOLMONTE will see as variables.
-        listed, _, _ = ops.soft(lambda: edits.list_variables_in(ops)["variables"])
-        variables = listed or []
-        r = ops.cmd(f'sav "{paths["lens"]}"')
-        if r["errors"] or not paths["lens"].is_file():
-            ops.cmd(f'res "{paths["before"]}"')
-            return {"ok": False, "error_detail": "Could not save the prepared lens.", "codev_errors": r["errors"]}
-        return {"tolerances": tolerances, "variables": variables, "fingerprint": fingerprint,
+        try:
+            # Freeze everything, then vary only the compensators. Solves are kept,
+            # except on a compensator (varying a solved value replaces the solve).
+            setup_warnings = []
+            for text in [FREEZE] + [f"{CODES[c['parameter']]} S{c['surface']} 0" for c in comps]:
+                r = ops.cmd(text)
+                if r["errors"]:
+                    return refuse(ops, fingerprint, f"CODE V rejected {text}: {'; '.join(r['errors'])}")
+                if text != FREEZE:
+                    setup_warnings += r["warnings"]
+            ops.eva("(NUM S)")  # CODE V can hold a command's last error until the next request; raises if it did
+            # Informational only: what TOLMONTE will see as variables.
+            listed, _, _ = ops.soft(lambda: edits.list_variables_in(ops)["variables"])
+            r = ops.cmd(f'sav "{paths["lens"]}"')
+            if r["errors"] or not paths["lens"].is_file():
+                return refuse(ops, fingerprint, "Could not save the prepared lens. " + "; ".join(r["errors"]))
+        except Exception as exc:  # the lens is already changed, so never leave without putting it back
+            return refuse(ops, fingerprint, f"Could not prepare the lens: {exc}")
+        return {"tolerances": tolerances, "variables": listed or [], "fingerprint": fingerprint,
                 "setup_notes": [w.split("\n")[0].strip() for w in setup_warnings]}
 
+    def refuse(ops: Ops, fingerprint: dict, why: str) -> dict:
+        why = why.rstrip(". ")
+        problem = _put_back(ops, paths, fingerprint)
+        _clean(paths, keep_copy=problem is not None)
+        out: dict[str, Any] = {"ok": False, "error_detail": f"{why}. Monte Carlo was not started; the lens was put back "
+                               "as it was."}
+        if problem:
+            out.update(restore_problem=problem, error_detail=f"{why}. Monte Carlo was not started, and the lens could "
+                       f"not be put back; a copy is in {problem['copy']}.")
+        return out
+
     prep = engine.with_ops(prepare)
-    if not prep.get("ok", True) or "fingerprint" not in prep:
+    if "fingerprint" not in prep:
         return prep
+    if not prep["ok"]:
+        return engine.with_ops(lambda ops: refuse(ops, prep["fingerprint"], "; ".join(prep["errors"])))
     started = engine.async_start(command)
     if not started.get("started"):
-        engine.with_ops(lambda ops: {"restore": ops.cmd(f'res "{paths["before"]}"')["errors"]})
-        return started
+        why = started.get("note") or started.get("error_detail") or started.get("exception") or "TOLMONTE did not start"
+        return engine.with_ops(lambda ops: refuse(ops, prep["fingerprint"], why.rstrip(".")))
     _pending[id(engine)] = {
         "paths": paths, "command": command, "metric": metric, "threshold": threshold, "trials": trials,
         "fingerprint": prep["fingerprint"], "compensators_requested": prep["variables"],
         "tolerances": prep["tolerances"], "setup_notes": prep["setup_notes"], "started": time.time(),
         "errors": list(started.get("errors", [])), "warnings": list(started.get("warnings", [])),
+        "session": engine.session_id,
     }
     return result(engine, wait_s)
 
@@ -217,7 +259,7 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
         poll = engine.async_poll(1000)
         job["errors"] += poll.get("errors", [])
         job["warnings"] += poll.get("warnings", [])
-        if not poll.get("executing"):
+        if not poll.get("executing") and not poll.get("not_run"):  # not_run: other calls kept CODE V busy
             break
         if time.time() >= deadline:
             return {"executing": True, "elapsed_s": round(time.time() - job["started"]),
@@ -225,20 +267,21 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
                     "hint": "Still running. Call get_monte_carlo_result again to wait; stop_long_command "
                             "halts it (then call get_monte_carlo_result to put the lens back)."}
     paths = job["paths"]
+    lost = engine.session_lost(job["session"])  # the run died with its session
 
     def finish(ops: Ops) -> dict:
-        listing = engine.command_output()
-        r = ops.cmd(f'res "{paths["before"]}"')
-        diffs = snapshots._differences(job["fingerprint"], snapshots.fingerprint(ops))
-        out: dict[str, Any] = {"listing": listing}
-        if r["errors"] or diffs:
-            out["restore_problem"] = {"errors": r["errors"], "differences": diffs[:10], "copy": str(paths["before"])}
+        out: dict[str, Any] = {"listing": engine.command_output()}
+        if problem := _put_back(ops, paths, job["fingerprint"]):
+            out["restore_problem"] = problem
         return out
 
-    try:
-        done = engine.with_ops(finish)
-    finally:
-        _pending.pop(id(engine), None)
+    done = engine.with_ops(finish)
+    if done.get("not_run"):
+        return {**done, "hint": "Call get_monte_carlo_result again to collect the result and put the lens back."}
+    _pending.pop(id(engine), None)
+    if "listing" not in done:
+        done["restore_problem"] = {"errors": [done.get("error_detail") or done.get("exception")], "differences": [],
+                                   "copy": str(paths["before"])}
     listing_text = done.get("listing", "")
     listing = parse_listing(listing_text)
     errors = job["errors"] + done.get("errors", [])
@@ -263,12 +306,18 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
     report["note"] = ("Each trial applies all tolerances at once with random values (truncated Gaussian), "
                       "compensates with AUT on the listed variables, and evaluates the metric. The nominal is "
                       "first re-optimized on the compensators, so it can differ slightly from the session's lens. "
-                      "builds_at_least_this_good gives the value that 50/84.1/97.7% of trials meet or beat. "
-                      "The session's lens is put back as it was.")
+                      "builds_at_least_this_good gives the value that 50/84.1/97.7% of trials meet or beat."
+                      + ("" if "restore_problem" in done else " The session's lens is put back as it was."))
     report["errors"], report["warnings"] = errors, warnings
     if "restore_problem" in done:
         report["restore_problem"] = done["restore_problem"]
         report["ok"] = False
+        report["error_detail"] = ("The session's lens could not be put back; restore the copy in "
+                                  f"{done['restore_problem']['copy']} with open_lens.")
+    elif lost:
+        report["ok"] = False
+        report["error_detail"] = "The CODE V session ended during the run, so any figures here are incomplete."
+    _clean(paths, keep_copy="restore_problem" in done)
     report.setdefault("ok", not errors)
     if not report["ok"]:
         report["listing_tail"] = listing_text[-1500:]

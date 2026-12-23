@@ -252,7 +252,7 @@ def build_command(criterion: str, frequency: float | None, azimuth: str, mode: s
 def _backup_path(engine: CodeVEngine) -> Path:
     folder = Path(engine.start_dir) / "tolerancing"
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / "before-tor.len"
+    return snapshots.work_copy(folder, "before-tor")
 
 
 def run(engine: CodeVEngine, criterion: str, frequency: float | None, azimuth: str, top: int,
@@ -267,7 +267,6 @@ def run(engine: CodeVEngine, criterion: str, frequency: float | None, azimuth: s
         # Inverse mode rewrites the lens's variable tolerances with the values
         # it generates; keep a copy so they can be put back.
         if mode == "inverse" and state["tolerances"]:
-            backup.unlink(missing_ok=True)
             r = ops.cmd(f'sav "{backup}"')
             if r["errors"] or not backup.is_file():
                 return {"ok": False, "error_detail": "Could not save a copy of the lens before TOR.",
@@ -297,13 +296,19 @@ def run(engine: CodeVEngine, criterion: str, frequency: float | None, azimuth: s
     started = engine.async_start(command)
     if not started.get("started"):
         return started
+    session = engine.session_id
     errors, warnings = list(started.get("errors", [])), list(started.get("warnings", []))
     deadline = time.time() + max(0.0, min(float(wait_s), 600.0))
     while time.time() < deadline:
         poll = engine.async_poll(1000)
         errors += poll.get("errors", [])
         warnings += poll.get("warnings", [])
-        if not poll.get("executing"):
+        if engine.session_lost(session):  # nothing to collect, and nothing to clean up in a new session
+            detail = poll.get("error_detail") or poll.get("exception") or "the CODE V session ended."
+            kept = f" The lens from before TOR is in {before['backup']} (open_lens)." if before["backup"] else ""
+            return {**poll, "ok": False, "command": command, "errors": errors, "warnings": warnings,
+                    "error_detail": f"TOR did not finish: {detail}{kept}"}
+        if not poll.get("executing") and not poll.get("not_run"):  # not_run: other calls kept CODE V busy
             break
     else:
         return {"executing": True, "command": command,
@@ -335,7 +340,13 @@ def run(engine: CodeVEngine, criterion: str, frequency: float | None, azimuth: s
         return out
 
     done = engine.with_ops(finish)
-    listing = done.pop("listing", "")
+    if "listing" not in done:
+        kept = f" A copy of the lens from before TOR is in {before['backup']}." if before["backup"] else ""
+        return {**done, "ok": False, "command": command, "errors": errors + done.get("errors", []),
+                "warnings": warnings + done.get("warnings", []),
+                "error_detail": "TOR's result could not be collected, and tolerances it generated or resized may still "
+                f"be in the lens (list_tolerances): {done.get('error_detail') or done.get('exception')}{kept}"}
+    listing = done.pop("listing")
     errors += done.get("errors", [])
     warnings += done.get("warnings", [])
     parsed = parse_listing(listing)

@@ -16,6 +16,43 @@ described in the README's Support section.
   trimmed environment: missing `SNPSLMD_LICENSE_FILE` and `LM_LICENSE_FILE`
   are read from the variables set in Windows. Before, CODE V looked on
   `localhost` and failed with "Cannot connect to license server".
+- A call waiting behind a long one no longer times out and ends the healthy
+  session. Deadlines count from when a call starts; one that cannot start in
+  time, or whose session ends first, returns `not_run` and is never sent.
+- An edit that gave up on a busy attached window is no longer applied when the
+  window recovers, and `detach_from_window` and `stop_session` work while the
+  window is stuck.
+- An idle release that hangs is ended, and the next call says so.
+- `optimize` takes its snapshot before it sets variables, so restoring it also
+  brings back solves and glasses. If CODE V stops during the run, or the
+  session has ended since, it reports a failure, not an empty success.
+- Tools that make several calls (`get_surface_table`, `get_system_summary`,
+  `start_long_command` and others) pass on `session_notice`, which says when
+  the lens could not be restored after an idle release.
+- `monte_carlo` puts the lens back when a compensator is rejected, and reports
+  a failure when the session ends during the run or the lens cannot be put back.
+- Servers sharing a data folder no longer overwrite each other's lens copies
+  in Monte Carlo, TOR and tolerance edits.
+- `run_command` and `start_long_command` run every line of a command given on
+  several lines. CODE V itself runs only the first and ignores the rest.
+- `set_fields` sets X values to 0 and weights to 1 when they are not given;
+  CODE V kept the old ones if the number and type of fields stayed the same.
+- A title or glass code that looks like a number stays text, so setting glass
+  `517642` is no longer reported as failed.
+- A background CODE V that crashes is replaced on the next call, and the call
+  that finds it says that the lens is lost. Before, every call failed until
+  `stop_session`.
+- A CODE V that hangs while starting is ended, so it does not keep a licence
+  seat; if the server dies meanwhile, the next one ends it.
+- The result of a long command survives an idle release: `poll_long_command`
+  and `get_optimization_result` still return it. With no long command to
+  report, `poll_long_command` says so instead of returning an empty success.
+- `optimize` judges minimum and maximum limits as closely as equalities, so a
+  limit reached to within the solver's residual counts as met.
+- Snapshot names that differ only in case are one snapshot, as they are one
+  file: saving `base` over `Base` needs `overwrite`.
+- A damaged snapshot index is rebuilt from the snapshot files and kept beside
+  the new one. An index that cannot be opened is never replaced.
 
 ## [0.4.0] - 2026-12-16
 

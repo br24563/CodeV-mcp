@@ -347,7 +347,11 @@ is also marked `isError`, so clients and their logs show the call as failed.
   When a background session misses it, codev-mcp ends that CODE V, which frees
   the licence seat, and the next call starts a new session with no lens loaded:
   bring your work back with `restore_snapshot` or `open_lens`. Your own
-  attached CODE V window is never ended; finish or cancel the command there.
+  attached CODE V window is never ended; finish or cancel the command there,
+  or use `detach_from_window`.
+- **A call returned `not_run`:** it waited behind another call for the whole
+  deadline, or the session ended while it waited. It was not sent to CODE V
+  and will not be later, so it is safe to repeat once CODE V is free.
 - **CODE V will not start from Claude Desktop, or snapshots go missing:** the
   data folder is probably under AppData; see [Settings](#settings).
 - **Anything else:** ask Claude to run `diagnose`, and

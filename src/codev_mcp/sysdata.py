@@ -130,6 +130,8 @@ def set_fields(engine: CodeVEngine, field_type: str, y: list[float], x: list[flo
     if vignetting not in ("recompute", "clear", "keep"):
         raise ValueError("vignetting must be 'recompute', 'clear' or 'keep'.")
     prefix, typ = FIELD_TYPES[field_type]
+    new_x = [0.0] * len(y) if x is None else x
+    new_weights = [1.0] * len(y) if weights is None else weights
 
     def fn(ops: Ops) -> dict:
         if field_type == "object_height" and _infinite_object(ops):
@@ -144,11 +146,11 @@ def set_fields(engine: CodeVEngine, field_type: str, y: list[float], x: list[flo
             errors.extend(r["errors"])
             warnings.extend(w for w in r["warnings"] if "check your vignetting" not in w)
 
+        # Always enter X and the weights: when the number and type of fields stay
+        # the same, CODE V keeps the old ones.
         run(f"Y{prefix} " + " ".join(_num(v) for v in y))
-        if x is not None:
-            run(f"X{prefix} " + " ".join(_num(v) for v in x))
-        if weights is not None:
-            run("WTF " + " ".join(_num(w) for w in weights))
+        run(f"X{prefix} " + " ".join(_num(v) for v in new_x))
+        run("WTF " + " ".join(_num(w) for w in new_weights))
         n = len(y)
         if vignetting == "recompute":
             run("SET VIG")
@@ -166,9 +168,9 @@ def set_fields(engine: CodeVEngine, field_type: str, y: list[float], x: list[flo
             for i, row in enumerate(after["fields"]):
                 if not _close(row["y"], y[i], 1e-7):
                     problems.append(f"field {i + 1} y reads back as {row['y']}, not {y[i]}")
-                if x is not None and not _close(row["x"], x[i], 1e-7):
-                    problems.append(f"field {i + 1} x reads back as {row['x']}, not {x[i]}")
-                if weights is not None and not _close(row["weight"], weights[i]):
+                if not _close(row["x"], new_x[i], 1e-7):
+                    problems.append(f"field {i + 1} x reads back as {row['x']}, not {new_x[i]}")
+                if not _close(row["weight"], new_weights[i]):
                     problems.append(f"field {i + 1} weight reads back as {row['weight']}")
         out: dict[str, Any] = {"before": before, "after": after, "vignetting": vignetting,
                                "codev_warnings": warnings}

@@ -2,6 +2,8 @@
 
 import time
 
+import pytest
+
 
 def test_command_error_makes_envelope_fail(make_engine):
     eng, _ = make_engine()
@@ -167,3 +169,19 @@ def test_a_finished_listing_survives_later_calls_and_is_replaced_by_the_next(mak
     eng.async_start("aut; go")
     assert _wait(lambda: not eng.async_poll(100).get("executing"))
     assert eng.async_poll(10)["output"] == "second listing"
+
+
+@pytest.mark.parametrize("tool, args", [("get_surface_table", ()), ("get_system_summary", ()),
+                                        ("start_long_command", ("aut; go",))])
+def test_a_failed_restore_is_reported_by_tools_that_make_several_calls(make_engine, monkeypatch, tool, args):
+    from codev_mcp import server
+
+    eng, _ = make_engine(idle_seconds=0.5)
+    eng.on_idle_stop = lambda ops: "auto-idle-test"
+    eng.on_restart = lambda ops, label: {"ok": False, "error_detail": "file missing"}
+    monkeypatch.setattr(server, "engine", eng)
+    eng.start()
+    assert _wait(lambda: not eng.running)
+    r = getattr(server, tool)(*args)
+    assert "Could not restore" in r["session_notice"]["lens"]
+    assert "session_notice" not in getattr(server, "evaluate")("(EFL)")  # shown once
