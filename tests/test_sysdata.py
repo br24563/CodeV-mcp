@@ -112,3 +112,13 @@ def test_pupil_type_from_the_listing(make_engine):
     eng, fake = _started(make_engine)
     fake.pupil = ("NA", 0.12)
     assert eng.with_ops(lambda ops: {"t": sysdata.pupil_type(ops)})["t"] == "NA"
+
+
+def test_set_fields_replaces_x_and_weights_that_are_not_given(make_engine):
+    # With the same number and type of fields CODE V keeps the old X values and weights.
+    eng, factory = make_engine()
+    eng.start()
+    factory.last.fx, factory.last.fw = [0.0, 3.0, 5.0], [1.0, 5.0, 9.0]
+    r = sysdata.set_fields(eng, "angle", [0, 10, 20], None, None, "keep")
+    assert r["ok"], r
+    assert [(f["x"], f["y"], f["weight"]) for f in r["after"]["fields"]] == [(0, 0, 1), (0, 10, 1), (0, 20, 1)]

@@ -25,7 +25,7 @@ from codev_mcp import (analyses, build_data, doctor, edits, inputs, logs, montec
                        support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
-from codev_mcp.engine import CodeVEngine
+from codev_mcp.engine import CodeVEngine, collect_notices
 
 INSTRUCTIONS = """\
 Tools for driving a CODE V optical design session.
@@ -109,7 +109,7 @@ ASK_TOOLS = ("run_command", "start_long_command", "save_lens", "restore_snapshot
 _LEGACY_FAILURE_KEYS = ("error", "exception")
 
 
-def _envelope(result: Any) -> Any:
+def _envelope(result: Any, notices: dict[str, Any] | None = None) -> Any:
     """Complete the envelope INSTRUCTIONS promise on a tool's result, in place.
 
     Every dict result gets `ok`, `errors` and `warnings` (lists; empty where
@@ -118,9 +118,14 @@ def _envelope(result: Any) -> Any:
     key (`error`, `exception`) its text is copied into `error_detail` and the
     old key is kept. Existing values are never changed. For `plot`, which
     returns a list of content items, the JSON summary (first item) is completed.
+
+    ``notices`` are those the tool's engine calls carried (`session_notice` and
+    the like); a tool that builds its result from several calls would drop them.
     """
     target = result[0] if isinstance(result, list) and result and isinstance(result[0], dict) else result
     if isinstance(target, dict):
+        for key, value in (notices or {}).items():
+            target.setdefault(key, value)
         target.setdefault("ok", True)
         target.setdefault("errors", [])
         target.setdefault("warnings", [])
@@ -152,7 +157,9 @@ class _CodeVServer(MCPServer):
         def decorator(fn: Any) -> Any:
             @functools.wraps(fn)
             def enveloped(*a: Any, **k: Any) -> Any:
-                return _envelope(fn(*a, **k))
+                with collect_notices() as notices:
+                    result = fn(*a, **k)
+                return _envelope(result, notices)
 
             register(enveloped)
             return enveloped
@@ -286,7 +293,7 @@ def detach_from_window() -> dict[str, Any]:
 def run_command(command: str, timeout_s: float = 120.0) -> dict[str, Any]:
     """Run CODE V command-line text and return its listing output.
 
-    Several commands may be joined with `;`. `ok` is false if CODE V raised
+    Several commands may be joined with `;` or given on separate lines. `ok` is false if CODE V raised
     an error while it ran. `timeout_s` is CODE V's own limit for this command;
     use `start_long_command` for anything that takes minutes. If CODE V does
     not answer at all, the call returns `timed_out` and the session is
@@ -432,7 +439,8 @@ def set_fields(
     """Replace all fields; confirmed by read-back.
 
     `y` (and optionally `x`) give one value per field, up to 25, in degrees
-    for angle fields or lens units for heights. Vignetting factors are stored
+    for angle fields or lens units for heights. Without `x` all X values are 0,
+    and without `weights` all weights are 1. Vignetting factors are stored
     per field number and do not follow a change of fields, so by default they
     are recomputed from the apertures (SET VIG); 'clear' sets them to zero,
     'keep' leaves them (only if you will set them yourself). Object heights

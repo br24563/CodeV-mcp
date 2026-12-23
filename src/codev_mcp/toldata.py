@@ -181,13 +181,12 @@ def _entry_command(prefix: str, entry: dict) -> str:
 def _backup(engine: CodeVEngine) -> Path:
     folder = Path(engine.start_dir) / "tolerancing"
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / "before-tolerance-change.len"
+    return snapshots.work_copy(folder, "before-tolerance-change")
 
 
 def _atomic(engine: CodeVEngine, ops: Ops, change: Callable[[], dict]) -> dict:
     """Run ``change``; if it reports rejected or failed steps, put the lens back."""
     backup = _backup(engine)
-    backup.unlink(missing_ok=True)
     fingerprint = snapshots.fingerprint(ops)
     r = ops.cmd(f'sav "{backup}"')
     if r["errors"] or not backup.is_file():

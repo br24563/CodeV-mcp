@@ -154,3 +154,85 @@ def test_bad_compensator(make_engine):
     _ready(factory)
     rep = montecarlo.start(eng, 4, "spot", None, "tan", None, [{"surface": 3, "parameter": "thickness"}], None, 5)
     assert rep["ok"] is False and "Compensator" in rep["error_detail"]
+
+
+def _start(eng, compensators):
+    return montecarlo.start(eng, 4, "spot", None, "tan", None, compensators, None, 5)
+
+
+def test_a_rejected_compensator_puts_the_lens_back(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _ready(factory)
+    rep = _start(eng, [{"surface": 2, "parameter": "glass"}])  # the fake rejects GLC S2 0
+    assert rep["ok"] is False and "GLC S2 0" in rep["error_detail"] and "put back" in rep["error_detail"] and ".." not in rep["error_detail"]
+    assert fake.commands[-1].lower().startswith("res ") and "before-monte-carlo" in fake.commands[-1]
+    assert not any("tolmonte" in c for c in fake.commands)
+    assert _start(eng, None)["ok"]  # nothing is left pending
+
+
+def test_a_compensator_error_that_arrives_late_also_puts_the_lens_back(make_engine):
+    # CODE V can hand over a command's last event only on the next request.
+    eng, factory = make_engine()
+    eng.start()
+    fake = _ready(factory)
+    command, evaluate, held = fake.Command, fake.EvaluateExpression, []
+
+    def late_command(text):
+        if text == "THC S2 0":
+            held.append("Error: rejected late")
+        return command(text)
+
+    def late_evaluate(expression):
+        if held:
+            fake._events.OnCodeVError(held.pop())
+        return evaluate(expression)
+    fake.Command, fake.EvaluateExpression = late_command, late_evaluate
+    rep = _start(eng, None)
+    assert rep["ok"] is False and "rejected late" in rep["error_detail"]
+    assert fake.commands[-1].lower().startswith("res ")
+
+
+def test_a_poll_that_could_not_run_does_not_end_the_wait(make_engine):
+    eng, factory = make_engine(async_seconds=0.3)
+    eng.start()
+    _ready(factory)
+    poll, calls = eng.async_poll, []
+
+    def busy_once(ms):
+        calls.append(ms)
+        return {"ok": False, "not_run": True, "errors": [], "warnings": []} if len(calls) == 1 else poll(ms)
+    eng.async_poll = busy_once
+    rep = _start(eng, None)
+    assert rep["ok"] and rep["trials"] == 4 and len(calls) > 1
+
+
+def test_a_run_whose_session_died_is_a_failure_and_the_lens_comes_back(make_engine):
+    eng, factory = make_engine(async_seconds=30)
+    eng.start()
+    fake = _ready(factory)
+    eng.call_deadline_s, eng._kill_codev = 1.0, lambda cv, pids: cv.killed.set()
+
+    def hang(ms):
+        fake.killed.wait(20)
+        raise OSError("(-2147023170, 'The remote procedure call failed.', None, None)")
+    fake.Wait = hang
+    rep = montecarlo.start(eng, 4, "spot", None, "tan", None, None, None, 20)
+    assert rep["ok"] is False and "session ended" in rep["error_detail"]
+    assert len(factory.instances) == 2 and "before-monte-carlo" in factory.last.commands[-1]
+
+
+def test_a_lens_that_cannot_be_put_back_is_reported_and_its_copy_kept(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _ready(factory)
+    command = fake.Command
+
+    def failing(text):
+        if text.startswith("res "):
+            raise OSError("the call failed")
+        return command(text)
+    fake.Command = failing
+    rep = _start(eng, None)
+    assert rep["ok"] is False and "could not be put back" in rep["error_detail"]
+    assert Path(rep["restore_problem"]["copy"]).is_file() and "put back as it was" not in rep["note"]

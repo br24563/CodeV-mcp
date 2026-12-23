@@ -163,3 +163,90 @@ def test_min_improvement():
     assert cmd == "AUT; MXC 40; IMP 0.01; GO"
     with pytest.raises(ValueError, match="min_improvement"):
         optimize.build_command(None, None, None, "ray", 40, 1.5)
+
+
+SPEC = dict(constraints=None, thickness_limits=None, field_weights=None, error_function="ray", cycles=5)
+
+
+def test_the_snapshot_is_taken_before_the_variables_are_set(make_engine):
+    eng, fake = _ready(make_engine)
+    fake.outputs["CCY S1 0"] = "Command End:"
+    fake.values["(TYP SOL CUY S1)"] = ""  # no solve on it
+    r = optimize.run(eng, 5, variables=[{"surface": 1, "parameter": "radius", "vary": True}], release_solves=True, **SPEC)
+    assert r["ok"], r
+    saved = next(i for i, c in enumerate(fake.commands) if c.startswith("sav ") and r["snapshot"] in c)
+    assert saved < fake.commands.index("CCY S1 0")
+
+
+def test_the_snapshot_is_named_when_the_variables_cannot_be_set(make_engine):
+    eng, _ = _ready(make_engine)  # the fake rejects CCY S1 0
+    r = optimize.run(eng, 5, variables=[{"surface": 1, "parameter": "radius", "vary": True}], release_solves=False, **SPEC)
+    assert r["ok"] is False and "not started" in r["note"] and r["snapshot"].startswith("auto-")
+
+
+def test_a_run_whose_session_died_is_a_failure(make_engine):
+    eng, fake = _ready(make_engine, async_seconds=30)
+    eng.call_deadline_s = 1.0
+
+    def kill(cv, pids):
+        cv.killed.set()
+    eng._kill_codev = kill
+
+    def hang(ms):
+        fake.killed.wait(20)
+        raise OSError("(-2147023170, 'The remote procedure call failed.', None, None)")
+    fake.Wait = hang
+    r = optimize.run(eng, 20, variables=None, release_solves=False, **SPEC)
+    assert r["ok"] is False and "did not finish" in r["error_detail"] and "did not answer" in r["error_detail"]
+    assert r["snapshot"].startswith("auto-") and r["snapshot"] in r["error_detail"]
+    assert "history" not in r
+
+
+def test_no_result_is_read_from_another_session(make_engine):
+    eng, fake = _ready(make_engine)
+    assert optimize.run(eng, 5, variables=None, release_solves=False, **SPEC)["ok"]
+    assert optimize.result(eng)["ok"]  # still the same session
+    eng.stop()
+    r = optimize.result(eng)
+    assert r["ok"] is False and "has ended" in r["error_detail"] and "history" not in r
+    assert eng.running is False  # and CODE V was not started just to say so
+    eng.start()
+    assert optimize.result(eng)["ok"] is False
+
+
+def test_a_result_survives_an_idle_release(make_engine):
+    eng, fake = _ready(make_engine)
+    eng.on_restart = lambda ops, label: {"label": label}
+    optimize.run(eng, 5, variables=None, release_solves=False, **SPEC)
+    session = eng.session_id
+    eng.on_idle_stop, eng.idle_seconds = (lambda ops: "auto-idle-x"), 0.0
+    eng._pool.submit(eng._idle_stop).result()
+    assert not eng.running and not eng.session_lost(session)
+    eng.idle_seconds = None
+    eng.start()
+    assert not eng.session_lost(session)  # the same lens is back
+
+
+def test_a_poll_that_could_not_run_does_not_end_the_optimization(make_engine):
+    eng, fake = _ready(make_engine, async_seconds=0.3)
+    poll, calls = eng.async_poll, []
+
+    def busy_once(ms):
+        calls.append(ms)
+        return {"ok": False, "not_run": True, "errors": [], "warnings": []} if len(calls) == 1 else poll(ms)
+    eng.async_poll = busy_once
+    r = optimize.run(eng, 5, variables=None, release_solves=False, **SPEC)
+    assert r["ok"] and r["executing"] is False and r["history"]["last"] == 83.2
+
+
+@pytest.mark.parametrize("bounds, value, met", [
+    ({"max": 20.0}, 20.0004, True), ({"max": 20.0}, 20.01, False),
+    ({"min": 20.0}, 19.9996, True), ({"min": 20.0}, 19.99, False),
+])
+def test_a_limit_is_judged_as_closely_as_a_target(make_engine, bounds, value, met):
+    # AUT leaves the same small residual on an active limit as on an equality.
+    eng, fake = _ready(make_engine)
+    fake.values["(OAL)"] = value
+    r = optimize.run(eng, 5, variables=None, release_solves=False,
+                     **{**SPEC, "constraints": [{"quantity": "OAL", **bounds}]})
+    assert (r["constraints"][0]["status"] == "met") is met and ("warning" in r) is not met

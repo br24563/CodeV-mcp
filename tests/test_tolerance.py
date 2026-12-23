@@ -206,3 +206,22 @@ def test_inverse_budget_lists_every_tolerance_with_limits():
     assert b["DSY S3..4"]["limited"].startswith("at its minimum")  # 0.0378 against a 0.01 target
     assert b["DLT S2"]["entry"] == {"type": "DLT", "surface": 2, "value": 0.02} and "limited" not in b["DLT S2"]
     assert b["DLT S2"]["lens_value"] == 0.05
+
+
+def test_a_session_that_dies_during_tor_is_reported_and_no_new_one_is_touched(make_engine):
+    eng, factory = make_engine(async_seconds=30)
+    eng.start()
+    fake = factory.last
+    _counting(fake, 0, 3)
+
+    def gone(*args):
+        raise OSError("(-2147023174, 'The RPC server is unavailable.', None, None)")
+
+    def crash(ms):
+        fake.EvaluateExpression = fake.Command = gone
+        fake.StopCommand()
+        gone()
+    fake.Wait = crash
+    r = tolerance.run(eng, "rms", None, "tan", 5, 20)
+    assert r["ok"] is False and "stopped unexpectedly" in r["error_detail"] and r["command"].startswith("TOR")
+    assert len(factory.instances) == 1

@@ -13,8 +13,10 @@ snapshots from the old %TEMP% default are copied across the first time.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
+import os
 import re
 import shutil
 import time
@@ -26,6 +28,7 @@ from codev_mcp.paths import LEGACY_START_DIR, default_start_dir
 
 AUTO_PREFIX = "auto-"
 KEEP_AUTO = 20
+READ_TRIES = 5  # an index another program holds open for a moment (OneDrive, a virus scanner)
 _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$")
 
 
@@ -52,12 +55,69 @@ def _adopt_legacy(engine: CodeVEngine, d: Path) -> None:
             shutil.copy2(f, d / f.name)
 
 
+class IndexUnreadable(Exception):
+    """The snapshot index exists but could not be opened. Never carry on as if it were empty."""
+
+
 def _load_index(engine: CodeVEngine) -> dict[str, dict]:
     path = _dir(engine) / "index.json"
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    for attempt in range(1, READ_TRIES + 1):
+        try:
+            index = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except FileNotFoundError:
+            return {}
+        except ValueError:
+            index = None
+            break
+        except OSError as exc:
+            if attempt >= READ_TRIES:
+                raise IndexUnreadable(f"The snapshot index {path} could not be opened ({exc}). Nothing was changed; "
+                                      "try again.") from exc
+            time.sleep(0.1)
+    entries = {k: v for k, v in index.items() if _valid(v)} if isinstance(index, dict) else {}
+    if isinstance(index, dict) and len(entries) == len(index):
+        return index
+    return _rebuild_index(engine, path, entries)
+
+
+def _valid(entry: Any) -> bool:
+    return isinstance(entry, dict) and {"file", "saved_at", "note", "fingerprint"} <= entry.keys()
+
+
+def _rebuild_index(engine: CodeVEngine, path: Path, entries: dict[str, dict]) -> dict[str, dict]:
+    """Replace a damaged index: its readable ``entries``, plus every other snapshot file in the folder.
+
+    The damaged file is kept beside it. A recovered snapshot has no
+    fingerprint, so a restore of it cannot be verified.
+    """
+    shutil.copy2(path, path.with_name(f"index-damaged-{time.strftime('%Y%m%d-%H%M%S')}-{next(_copies)}.json"))
+    index = dict(entries)
+    listed = {v["file"].lower() for v in entries.values()}
+    for f in sorted(path.parent.glob("*.len")):
+        if f.name.lower() not in listed:
+            index[f.stem] = {
+                "file": f.name,
+                "saved_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(f.stat().st_mtime)),
+                "note": "Recovered from its file: the snapshot index was damaged.",
+                "fingerprint": None,
+            }
+    _save_index(engine, index)
+    return index
+
+
+def _find(index: dict[str, dict], label: str) -> str | None:
+    """The label as the index has it. Windows file names ignore case, so labels do too."""
+    if label in index:
+        return label
+    return next((k for k in index if k.lower() == label.lower()), None)
+
+
+def _drop(engine: CodeVEngine, index: dict[str, dict], label: str) -> None:
+    """Remove an entry, and its file unless another entry uses the same one."""
+    file = index.pop(label)["file"]
+    if not any(v["file"].lower() == file.lower() for v in index.values()):
+        (_dir(engine) / file).unlink(missing_ok=True)
 
 
 def _save_index(engine: CodeVEngine, index: dict[str, dict]) -> None:
@@ -65,6 +125,22 @@ def _save_index(engine: CodeVEngine, index: dict[str, dict]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(index, indent=1), encoding="utf-8")
     tmp.replace(path)
+
+
+_copies = itertools.count(1)
+
+
+def work_copy(folder: Path, stem: str) -> Path:
+    """A new .len path in ``folder`` for a temporary copy of the lens.
+
+    Servers for two clients can share the folder, so the name carries this
+    process's id, and a number so that a copy kept after a failed restore is
+    never overwritten by the next one.
+    """
+    while True:
+        path = folder / f"{stem}-{os.getpid()}-{next(_copies)}.len"
+        if not path.exists():
+            return path
 
 
 def fingerprint(ops: Ops) -> dict:
@@ -89,6 +165,13 @@ def _differences(want: dict, got: dict) -> list[str]:
     def same(a: Any, b: Any) -> bool:
         if isinstance(a, float) and isinstance(b, float):
             return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+        if isinstance(a, str) and isinstance(b, str) and a != b:
+            # Up to 0.4.0 a title or glass code that looks like a number was
+            # saved as one: 517642 as "517642.0".
+            try:
+                return a == str(float(b))
+            except ValueError:
+                return False
         return a == b
 
     diffs = [f"{k}: {want[k]!r} -> {got.get(k)!r}" for k in want if k != "surfaces" and not same(want[k], got.get(k))]
@@ -102,7 +185,9 @@ def _differences(want: dict, got: dict) -> list[str]:
     return diffs
 
 
-def _summary(fp: dict) -> dict:
+def _summary(fp: dict | None) -> dict:
+    if fp is None:  # recovered after the index was damaged
+        return {"title": None, "efl": None, "surfaces": None, "stop": None}
     return {"title": fp["title"], "efl": fp["efl"], "surfaces": len(fp["surfaces"]), "stop": fp["stop"]}
 
 
@@ -111,18 +196,21 @@ def save_in(engine: CodeVEngine, ops: Ops, label: str | None, note: str | None, 
     index = _load_index(engine)
     name = label
     if name is None:
-        used = [int(m.group(1)) for k in index if (m := re.fullmatch(r"snap-(\d+)", k))]
+        used = [int(m.group(1)) for k in index if (m := re.fullmatch(r"snap-(\d+)", k.lower()))]
         name = f"snap-{max(used, default=0) + 1:03d}"
     if not _LABEL.match(name):
         raise ValueError("Labels are 1-60 characters: letters, digits, '.', '_' or '-', starting with a letter or digit.")
-    if name in index and not overwrite:
-        return {"ok": False, "error_detail": f"Snapshot {name!r} exists; pass overwrite to replace it."}
+    existing = _find(index, name)
+    if existing is not None and not overwrite:
+        return {"ok": False, "error_detail": f"Snapshot {existing!r} exists; pass overwrite to replace it."}
 
     path = _dir(engine) / f"{name}.len"
     fp = fingerprint(ops)
     r = ops.cmd(f'sav "{path}"')
     if r["errors"] or not path.is_file():
         return {"ok": False, "error_detail": "CODE V did not write the snapshot file.", "codev_errors": r["errors"]}
+    for old in [k for k in index if k.lower() == name.lower()]:
+        del index[old]  # the same file, whatever the case of its label
     index[name] = {
         "file": path.name,
         "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -141,16 +229,16 @@ def save_snapshot(engine: CodeVEngine, label: str | None, note: str | None, over
 def _prune_auto(engine: CodeVEngine, index: dict[str, dict]) -> None:
     autos = sorted((k for k in index if k.startswith(AUTO_PREFIX)), key=lambda k: index[k]["saved_at"])
     for k in autos[:-KEEP_AUTO]:
-        (_dir(engine) / index[k]["file"]).unlink(missing_ok=True)
-        del index[k]
+        _drop(engine, index, k)
 
 
 def restore_in(engine: CodeVEngine, ops: Ops, label: str) -> dict:
     """Same as ``restore_snapshot``, inside an existing COM call (used by the idle timeout)."""
     index = _load_index(engine)
-    entry = index.get(label)
-    if entry is None:
+    found = _find(index, label)
+    if found is None:
         return {"ok": False, "error_detail": f"No snapshot named {label!r}.", "available": sorted(index)}
+    label, entry = found, index[found]
     path = _dir(engine) / entry["file"]
     if not path.is_file():
         return {"ok": False, "error_detail": f"Snapshot file is missing: {path}"}
@@ -159,8 +247,13 @@ def restore_in(engine: CodeVEngine, ops: Ops, label: str) -> dict:
         return {"ok": False, "error_detail": "CODE V could not restore the file; the current lens is unchanged.",
                 "codev_errors": r["errors"]}
     got = fingerprint(ops)
-    diffs = _differences(entry["fingerprint"], got)
     out: dict[str, Any] = {"label": label, "restored": _summary(got), "saved_at": entry["saved_at"]}
+    if entry["fingerprint"] is None:
+        out["verified"] = False
+        out["warning"] = ("This snapshot was recovered after the index was damaged, so the restored lens could not be "
+                          "checked against what was saved. Look at it before relying on it.")
+        return out
+    diffs = _differences(entry["fingerprint"], got)
     if diffs:
         out["ok"] = False
         out["error_detail"] = "The restored lens does not match the snapshot's fingerprint."
@@ -173,7 +266,10 @@ def restore_snapshot(engine: CodeVEngine, label: str) -> dict:
 
 
 def list_snapshots(engine: CodeVEngine) -> dict:
-    index = _load_index(engine)
+    try:
+        index = _load_index(engine)
+    except IndexUnreadable as exc:
+        return {"ok": False, "error_detail": str(exc)}
     rows = [
         {"label": k, "saved_at": v["saved_at"], "note": v["note"], **_summary(v["fingerprint"]),
          "file_present": (_dir(engine) / v["file"]).is_file()}
@@ -183,17 +279,20 @@ def list_snapshots(engine: CodeVEngine) -> dict:
 
 
 def delete_snapshot(engine: CodeVEngine, label: str) -> dict:
-    index = _load_index(engine)
-    if label not in index:
+    try:
+        index = _load_index(engine)
+    except IndexUnreadable as exc:
+        return {"ok": False, "error_detail": str(exc)}
+    found = _find(index, label)
+    if found is None:
         return {"ok": False, "error_detail": f"No snapshot named {label!r}."}
-    (_dir(engine) / index[label]["file"]).unlink(missing_ok=True)
-    del index[label]
+    _drop(engine, index, found)
     _save_index(engine, index)
-    return {"ok": True, "deleted": label}
+    return {"ok": True, "deleted": found}
 
 
 def auto_label() -> str:
     return f"{AUTO_PREFIX}{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}"
 
 
-__all__ = ["save_snapshot", "save_in", "restore_snapshot", "restore_in", "list_snapshots", "delete_snapshot", "auto_label", "CodeVError"]
+__all__ = ["save_snapshot", "save_in", "work_copy", "restore_snapshot", "restore_in", "list_snapshots", "delete_snapshot", "auto_label", "CodeVError"]
