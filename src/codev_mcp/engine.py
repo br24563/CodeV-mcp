@@ -1048,6 +1048,10 @@ class Ops:
         errors, warnings = self._log.take_since(e0, w0)
         return result, errors, warnings
 
+    def warn(self, text: str) -> None:
+        """Add a warning of our own to the call's envelope, beside CODE V's."""
+        self._log.add("warnings", text)
+
     def eva_expecting(self, expression: str, warning: str) -> tuple[Any, bool]:
         """Evaluate a read that may raise one known, harmless warning.
 
