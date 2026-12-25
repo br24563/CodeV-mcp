@@ -69,6 +69,13 @@ described in the README's Support section.
   TOLMONTE run CODE V ignores a stop and answers nothing until the run is
   over; it is then ended after 20 seconds, and `get_monte_carlo_result` puts
   the lens back.
+- `get_rms_spot`, `get_mtf`, `get_wavefront_error` and `get_system_data` warn
+  when a user aperture on the stop differs from the beam that the EPD, FNO or
+  NA gives there. CODE V uses the user aperture, so the results were for the
+  wrong beam with nothing to show it (#19).
+- `set_fields` warns when recomputing the vignetting enlarges beams to fill
+  apertures larger than the EPD, FNO or NA beam. The factors are kept, as
+  before; `vignetting='clear'` avoids them (#18).
 
 ## [0.4.0] - 2026-12-16
 

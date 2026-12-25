@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from codev_mcp.apertures import warn_stop_aperture
 from codev_mcp.engine import CodeVEngine, Ops
 
 # CVMTFTypeEnum, CVMTFWaveEnum, CVRMSFocusModeEnum (values from the type library)
@@ -48,8 +49,10 @@ def _finish(rows: list[dict], **extra: Any) -> dict:
 
 
 def rms_spot(engine: CodeVEngine, zoom: int, fields: list[int] | None) -> dict:
-    def fn(cv: Any) -> dict:
+    def fn(ops: Ops) -> dict:
+        cv = ops.cv
         _check(cv, zoom)
+        warn_stop_aperture(ops, zoom)
         rows = []
         for f in _fields(cv, fields):
             value = float(cv.EvaluateExpression(f"RMSSPOT({zoom},{f},1,0.01)"))
@@ -65,7 +68,7 @@ def rms_spot(engine: CodeVEngine, zoom: int, fields: list[int] | None) -> dict:
             rows.append(row)
         return _finish(rows, zoom=zoom, units="lens units", note="Polychromatic, nominal focus.")
 
-    return engine.with_cv(fn)
+    return engine.with_ops(fn)
 
 
 def wavefront_error(
@@ -79,6 +82,7 @@ def wavefront_error(
     def fn(ops: Ops) -> dict:
         cv = ops.cv
         _check(cv, zoom, wavelength)
+        warn_stop_aperture(ops, zoom)
         mode = FOCUS_BES if best_focus else FOCUS_NOM
         # CODE V's PSF functions do not support true afocal mode (AFC Y), and
         # their error arrives too late to be kept out of the envelope reliably.
@@ -151,10 +155,12 @@ def mtf(
     diffraction: bool,
     nrd: int,
 ) -> dict:
-    def fn(cv: Any) -> dict:
+    def fn(ops: Ops) -> dict:
+        cv = ops.cv
         _check(cv, zoom)
         if not frequencies:
             raise ValueError("Give at least one spatial frequency.")
+        warn_stop_aperture(ops, zoom)
         afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
         unit = ANGLE_UNITS.get(str(cv.EvaluateExpression("(ADM)")).strip().upper(), "angular unit")
         kind = MTF_DIF if diffraction else MTF_GEO
@@ -183,7 +189,7 @@ def mtf(
             "MTF chart.",
         )
 
-    return engine.with_cv(fn)
+    return engine.with_ops(fn)
 
 
 # -- field curves and distortion (FIE) -------------------------------------------

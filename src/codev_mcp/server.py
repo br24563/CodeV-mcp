@@ -443,8 +443,10 @@ def set_fields(
     and without `weights` all weights are 1. Vignetting factors are stored
     per field number and do not follow a change of fields, so by default they
     are recomputed from the apertures (SET VIG); 'clear' sets them to zero,
-    'keep' leaves them (only if you will set them yourself). Object heights
-    are refused when the object is at infinity.
+    'keep' leaves them (only if you will set them yourself). Where apertures
+    are larger than the beam set by the EPD, FNO or NA, recomputing enlarges
+    the beam to fill them: `warnings` says so, and 'clear' avoids it. Object
+    heights are refused when the object is at infinity.
     """
     return sysdata.set_fields(engine, field_type, y, x, weights, vignetting)
 
@@ -594,7 +596,8 @@ def delete_snapshot(label: str) -> dict[str, Any]:
 def get_rms_spot(zoom: int = 1, fields: list[int] | None = None) -> dict[str, Any]:
     """RMS spot diameter per field, in lens units (polychromatic, nominal focus).
 
-    `fields` is a list of field numbers; omit it for all fields.
+    `fields` is a list of field numbers; omit it for all fields. `warnings`
+    says when a user aperture on the stop, not the EPD, FNO or NA, sets the beam.
     """
     return analyses.rms_spot(engine, zoom, fields)
 
@@ -648,7 +651,8 @@ def get_mtf(
     `frequencies` are in cycles/mm at the image. For fields along Y,
     azimuth 0 is radial and 90 is tangential. Each row also gives the
     diffraction-limit modulation at that frequency. Set `diffraction` false
-    for geometrical MTF. `nrd` 0 uses CODE V's default of 60.
+    for geometrical MTF. `nrd` 0 uses CODE V's default of 60. `warnings` says
+    when a user aperture on the stop, not the EPD, FNO or NA, sets the beam.
     """
     return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd)
 

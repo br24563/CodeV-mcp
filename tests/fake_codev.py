@@ -67,6 +67,7 @@ class FakeCodeV:
         self.fy = [0.0, 14.0, 20.0]
         self.fw = [1.0, 1.0, 1.0]
         self.vig = {"VUY": [0.0, -0.01, 0.16], "VLY": [0.0, 0.07, 0.24], "VUX": [0.0, 0.0, 0.0], "VLX": [0.0, 0.0, 0.0]}
+        self.set_vig: dict[str, list[float]] | None = None  # factors SET VIG finds; default: a little clipping
         self.wl = [656.3, 546.1, 486.1]
         self.wtw = [1.0, 2.0, 1.0]
         self.ref = 2
@@ -155,7 +156,7 @@ class FakeCodeV:
             self.fw = nums(m.group(1))
             return True
         if up == "SET VIG":
-            self.vig = {k: [0.05 * i for i in range(len(self.fy))] for k in self.vig}
+            self.vig = self.set_vig or {k: [0.05 * i for i in range(len(self.fy))] for k in self.vig}
             return True
         if m := re.fullmatch(r"(VUY|VLY|VUX|VLX) ([-\d. ]+)", up):
             self.vig[m.group(1)] = nums(m.group(2))
@@ -215,23 +216,29 @@ class FakeCodeV:
                 return self._last
             return self.CodeVVersion
         value: Any = None
-        if m := re.fullmatch(r"\((RDY|THI|GLA|CIR) (S\w+)\)", e):
+        if m := re.fullmatch(r"\((HMY) (S\w+) Z1\)", e):
+            value = self._pupil_values()["EPD"] / 2  # the paraxial marginal ray, as if collimated up to the stop
+        elif m := re.fullmatch(r"\((RDY|THI|GLA|CIR|REX|REY|ELX|ELY) (S\w+)(?: Z1)?\)", e):
             try:
                 s = self.surfaces[self._surface(m.group(2))]
             except (IndexError, ValueError):
                 s = None
             if s is not None:
                 key = m.group(1).lower()
-                if key == "cir" and s["cir"] is None:
+                if key in ("cir", "rex", "rey", "elx", "ely") and s.get(key) is None:
                     self._events.OnCodeVWarning("Warning: Aperture has not been defined")
                     return 0.0
                 value = s[key]
+        elif e.startswith("RMSSPOT("):
+            value = 0.01
         elif e == "(EFL)":
             value = 50.0
         elif e == "(TIT)":
             value = "Fake test lens"
         elif e == "(AFC)":
             value = 0.0
+        elif e == "(CA)":
+            value = 1.0  # user apertures are in use (CA YES)
         elif e == "(ADM)":
             value = "MR"
         elif e == "(STO)":
@@ -244,6 +251,15 @@ class FakeCodeV:
             return self._last
         self._last = value
         return value
+
+    def MTF_1FLD(self, *args: Any) -> Any:  # noqa: N802
+        return {"Result": 0.0, "Output": [0.5, 0.0, 0.0, 0.9]}.__getitem__
+
+    def RMS_1FLD(self, *args: Any) -> Any:  # noqa: N802
+        return {"Result": 0.0, "Output": [0.1, 0.0, 0.0, 0.0, 0.67, 546.1]}.__getitem__
+
+    def PSF_1FLD(self, *args: Any) -> Any:  # noqa: N802
+        return {"Result": 0.0, "Output": [0.0] * 7 + [0.6]}.__getitem__
 
     # -- commands -----------------------------------------------------------
 

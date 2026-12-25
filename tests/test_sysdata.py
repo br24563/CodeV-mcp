@@ -122,3 +122,53 @@ def test_set_fields_replaces_x_and_weights_that_are_not_given(make_engine):
     r = sysdata.set_fields(eng, "angle", [0, 10, 20], None, None, "keep")
     assert r["ok"], r
     assert [(f["x"], f["y"], f["weight"]) for f in r["after"]["fields"]] == [(0, 0, 1), (0, 10, 1), (0, 20, 1)]
+
+
+def _factors(*values):
+    return {k: list(values) for k in ("VUY", "VLY", "VUX", "VLX")}
+
+
+def test_recomputed_vignetting_that_enlarges_the_beam_warns_and_is_kept(make_engine):
+    eng, fake = _started(make_engine)
+    fake.surfaces[1]["cir"] = 30.0
+    fake.set_vig = _factors(-4.26, -4.39, -4.46)
+    r = sysdata.set_fields(eng, "angle", [0, 10, 20], None, None, "recompute")
+    assert r["ok"], r
+    [warning] = [w for w in r["warnings"] if "negative" in w]
+    assert "5.46" in warning and "1, 2, 3" in warning and "'clear'" in warning
+    assert r["after"]["fields"][0]["vignetting"]["vuy"] == -4.26  # the default still keeps CODE V's factors
+
+
+def test_an_enlarged_beam_warns_without_a_field_on_axis(make_engine):
+    eng, fake = _started(make_engine)
+    fake.surfaces[1]["cir"] = 30.0
+    fake.set_vig = _factors(-4.26, -4.39)
+    r = sysdata.set_fields(eng, "angle", [5, 10], None, None, "recompute")
+    assert any("negative" in w for w in r["warnings"])
+
+
+def test_an_enlarged_beam_on_axis_warns_without_an_aperture_on_the_stop(make_engine):
+    # A decentered system: apertures elsewhere enlarge the beam, also for the field on axis.
+    eng, fake = _started(make_engine)
+    fake.surfaces[1]["cir"] = None
+    fake.set_vig = {"VUY": [0.0] * 3, "VLY": [-1.49] * 3, "VUX": [0.0] * 3, "VLX": [0.0] * 3}
+    r = sysdata.set_fields(eng, "angle", [-1, 0, 1], None, None, "recompute")
+    assert any("negative" in w and "2.49" in w for w in r["warnings"])
+
+
+@pytest.mark.parametrize("factors", [_factors(0, 0.1, 0.4), _factors(-0.001, -0.01, 0.16), _factors(0, -0.28, -4.9)])
+def test_ordinary_recomputed_vignetting_does_not_warn(make_engine, factors):
+    # Pupil aberration makes off-axis factors negative, strongly so in wide-angle lenses:
+    # the beam still only fills the stop that the specification sets.
+    eng, fake = _started(make_engine)
+    fake.surfaces[1]["cir"] = None
+    fake.set_vig = factors
+    r = sysdata.set_fields(eng, "angle", [0, 10, 20], None, None, "recompute")
+    assert not any("negative" in w for w in r["warnings"])
+
+
+def test_system_data_reports_a_stop_aperture_that_overrides_the_specification(make_engine):
+    eng, fake = _started(make_engine)
+    fake.surfaces[1]["cir"] = 12.5
+    r = sysdata.get_system_data(eng)
+    assert r["ok"] and any("surface 1" in w and "12.5" in w for w in r["warnings"])

@@ -21,6 +21,7 @@ import math
 import re
 from typing import Any
 
+from codev_mcp.apertures import warn_enlarged_beams, warn_stop_aperture
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 
 FIELD_TYPES = {
@@ -108,7 +109,11 @@ def system_data_in(ops: Ops) -> dict:
 
 
 def get_system_data(engine: CodeVEngine) -> dict:
-    return engine.with_ops(system_data_in)
+    def fn(ops: Ops) -> dict:
+        warn_stop_aperture(ops)
+        return system_data_in(ops)
+
+    return engine.with_ops(fn)
 
 
 # -- setters --------------------------------------------------------------------
@@ -158,6 +163,8 @@ def set_fields(engine: CodeVEngine, field_type: str, y: list[float], x: list[flo
             for key in ("VUY", "VLY", "VUX", "VLX"):
                 run(f"{key} " + " ".join(["0"] * n))
         after = _fields(ops)
+        if vignetting == "recompute":
+            warn_enlarged_beams(ops, after["fields"])
 
         problems = []
         if after["type"] != field_type:

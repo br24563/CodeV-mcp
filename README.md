@@ -230,6 +230,8 @@ against this:
   tool says so.
 - Vignetting factors are stored per field number and do not follow a change of
   fields, so `set_fields` recomputes them (`SET VIG`) unless told otherwise.
+- A user aperture on the stop replaces the EPD, FNO or NA in CODE V's analyses,
+  and `SET VIG` enlarges beams to fill it. The tools warn in both cases.
 - Object-space settings on an object at infinity (object heights, object NA)
   are accepted by CODE V but meaningless, so they are refused.
 

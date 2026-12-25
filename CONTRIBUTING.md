@@ -86,7 +86,7 @@ change before opening a pull request, and say which you ran. All but
 | `plot_test` | Every plot kind, from a deliberately long folder path |
 | `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
-| `sysdata_test` | Fields, wavelengths and the aperture on an infinite-object and a finite-object lens, including the refusals |
+| `sysdata_test` | Fields, wavelengths and the aperture on an infinite-object and a finite-object lens, including the refusals and the warnings for apertures that override the aperture setting |
 | `tolerance_test` | `tolerance_analysis` on the Cooke triplet (RMS and MTF), a zoom lens and a decentered mirror system: each field's value with tolerances equals nominal plus probable change, repeated runs agree, no tolerances are left behind |
 | `monte_carlo_test` | Sets, reads back and deletes tolerances and compensators; compares TOR's sensitivity and inverse modes; runs `monte_carlo` on four metrics and a zoom lens, checking the lens, variables and tolerances come back unchanged. On the double Gauss: qualifiers, rollback of a failed change, the inverse budget |
 | `optimize_test` | `optimize` on the Cooke triplet and a zoom lens: constraints met, undo by snapshot, wavefront error function, a constraint CODE V rejects. On the double Gauss: AUT's stop reason, `min_improvement`, and that a wavefront call's warnings do not leak into the next tool |
@@ -164,6 +164,8 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/settings.py`: every setting, read from environment variables
 - `src/codev_mcp/edits.py`: lens edits with read-back checks
 - `src/codev_mcp/sysdata.py`: fields, wavelengths and aperture
+- `src/codev_mcp/apertures.py`: warnings for user apertures that override the
+  aperture specification
 - `src/codev_mcp/snapshots.py`: named, fingerprinted lens snapshots
 - `src/codev_mcp/plots.py`: plots rendered to PNG
 - `src/codev_mcp/analyses.py`: typed analyses (RMSSPOT, RMS_1FLD, PSF_1FLD,

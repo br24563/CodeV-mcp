@@ -82,6 +82,10 @@ def check_lens(name: str, full: bool = True) -> dict:
            + " " + "; ".join(sp.get("errors", []))[:120]
            + " " + json.dumps(sp.get("exception", ""))[:120])
 
+    if full:
+        false_warnings = [w for w in sp.get("warnings", []) if "has a user aperture" in w]
+        record("aperture_warning", not false_warnings, "; ".join(false_warnings)[:160])
+
     w = server.get_wavefront_error()
     st = [row.get("strehl_psf") for row in w.get("results", [])]
     record("wavefront", w["ok"] and all(v is None or 0 <= v <= 1 for v in st),

@@ -33,6 +33,10 @@ def ys(data: dict) -> list:
     return [round(f["y"], 6) for f in data["fields"]]
 
 
+def aperture_warnings(result: dict) -> str:
+    return " ".join(w for w in result["warnings"] if "has a user aperture" in w)
+
+
 def main() -> int:
     tmp = tempfile.mkdtemp(prefix="codev-sysdata-")
     server.engine = CodeVEngine(start_dir=tmp, idle_seconds=None)
@@ -86,6 +90,35 @@ def main() -> int:
         check("real-image-height fields", f["ok"] and f["after"]["type"] == "real_image_height", f)
         f = server.set_fields([0, 0.1, 0.2], field_type="object_height")
         check("object heights on a finite object", f["ok"] and ys(f["after"]) == [0, 0.1, 0.2], f)
+
+        # Apertures that override the aperture specification (#18, #19).
+        server.open_lens("cv_lens:cooke1")
+        stop = server.engine.counts()["stop_surface"]
+        beam = abs(server.evaluate(f"(HMY S{stop})")["value"])
+        plain = server.get_rms_spot()
+        check("no aperture warning on the lens as shipped", not aperture_warnings(plain)
+              and not aperture_warnings(server.get_mtf([20.0])) and not aperture_warnings(server.get_system_data()), plain)
+        server.run_command(f"CIR S{stop} {beam * 1.5}")
+        wide = server.get_rms_spot()
+        check("a larger aperture on the stop changes the spot and warns", wide["ok"] and "larger" in aperture_warnings(wide)
+              and wide["results"][0]["rms_spot_diameter"] > 1.2 * plain["results"][0]["rms_spot_diameter"], [plain, wide])
+        check("MTF, wavefront error and system data warn too", all("larger" in aperture_warnings(r) for r in (
+              server.get_mtf([20.0]), server.get_wavefront_error(), server.get_system_data())))
+        v = server.set_fields([0, 14, 20])
+        check("recomputed vignetting that enlarges the beam warns", v["ok"]
+              and v["after"]["fields"][0]["vignetting"]["vuy"] < -0.1
+              and any("negative vignetting" in w for w in v["warnings"]), v)
+        v = server.set_fields([0, 14, 20], vignetting="clear")
+        check("cleared vignetting does not warn", v["ok"] and not any("negative" in w for w in v["warnings"]), v)
+        server.run_command("CA NO")
+        check("no aperture warning when user apertures are ignored", not aperture_warnings(server.get_rms_spot()))
+        server.run_command(f"CA YES; DEL APE S{stop}; REX S{stop} {beam * 2}; REY S{stop} {beam * 2}")
+        check("a rectangular aperture on the stop warns", "larger" in aperture_warnings(server.get_rms_spot()))
+        server.open_lens("cv_lens:wideang")
+        v = server.set_fields([0, 25.2, 36])
+        check("negative factors from pupil aberration alone do not warn", v["ok"]
+              and v["after"]["fields"][2]["vignetting"]["vuy"] < -0.1
+              and not any("negative vignetting" in w for w in v["warnings"]), v)
     finally:
         server.engine.shutdown()
         server.engine.stop()
