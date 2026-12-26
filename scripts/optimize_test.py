@@ -110,7 +110,26 @@ def main() -> int:
         check("a smaller min_improvement runs more cycles", g2["ok"] and "IMP 0.005" in g2["command"]
               and g2["history"]["cycles"] >= g["history"]["cycles"], g2.get("history"))
 
-        # 9. Warnings stay with the call that caused them (CODE V hands over the last one late).
+        # 9. Aspheric, grating, per-zoom and coupled values: reported when they vary, and enough to run on.
+        server.open_lens("cv_lens:bindoub")
+        a = server.optimize(cycles=3)
+        moved = {k for k, v in a.get("variables", {}).items() if v["before"] != v["after"]}
+        check("every value that moved is in the report", a["ok"] and moved == {
+              "S1 radius", "S2 radius", "S3 radius", "S1 A", "S1 B", "S1 C", "S2 HCO C1", "S2 HCO C2", "S2 HCO C3",
+              "S2 thickness", "S5 thickness"}, a.get("variables", a))
+        server.open_lens("cv_lens:beamex")
+        a = server.optimize(cycles=2)
+        check("per-zoom values are reported by position", a["ok"] and {
+              f"S{s} thickness Z{z}" for s in (3, 5) for z in range(1, 6)} <= a["variables"].keys(), a.get("variables", a))
+        for lens, codes, expected in (("schmidt", "AC S1 0", {"S1 A"}),
+                                      ("cooke1", "CCY S1 1; CCY S2 -1", {"S1 radius", "S2 radius"})):
+            server.open_lens(f"cv_lens:{lens}")
+            server.run_command(f"FRZ SA; {codes}")
+            a = server.optimize(cycles=2)
+            check(f"{lens} with only {codes} runs and reports it", a["ok"] and a["variables"].keys() == expected
+                  and any(v["before"] != v["after"] for v in a["variables"].values()), a)
+
+        # 10. Warnings stay with the call that caused them (CODE V hands over the last one late).
         server.restore_snapshot(g["snapshot"])
         wf = server.get_wavefront_error()
         spot = server.get_rms_spot()

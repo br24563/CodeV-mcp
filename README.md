@@ -224,8 +224,10 @@ against this:
 - A value held by a solve (for example the PIM paraxial image thickness) is
   refused unless `release_solves` is true. Without this, varying the PIM
   thickness quietly deletes the image solve.
-- Variable codes are read from the lens listing (`LIS`), because the
-  `(VAR Ik)` database items go stale after a variable is frozen or coupled.
+- Variable codes are read from the lens itself, because the `(VAR Ik)`
+  database items go stale after a variable is frozen or coupled: `set_variables`
+  reads the listing (`LIS`), and `list_variables` also writes the lens as
+  commands (`WRL`) to a temporary file, which has every kind of variable.
 - Glasses are read back as `NAME_CATALOG` (`HF1_CDGM`), because the same name
   can be in several catalogs. Glasses in no catalog, such as model glasses and
   private glasses defined in the lens, keep the name CODE V gives.
@@ -302,7 +304,7 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed |
 | `set_fields` / `set_wavelengths` / `set_aperture` | Change them, confirmed by read-back; vignetting is recomputed when fields change |
 | `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
-| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list variables, couplings and solves |
+| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list every variable (aspheric, grating, tilt and per-zoom ones too), couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error per field, nominal or best focus, with Strehl from the PSF and (where valid) the Maréchal estimate |

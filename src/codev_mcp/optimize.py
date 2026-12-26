@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from codev_mcp import edits, snapshots
+from codev_mcp import variables as variables_of
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 
 QUANTITY = re.compile(r"^[A-Z][A-Z0-9]{1,5}$")
@@ -95,14 +96,13 @@ def build_command(
     return "; ".join(parts), normalised
 
 
-def _variable_values(ops: Ops) -> dict[str, Any]:
+def _variable_values(ops: Ops, listed: dict) -> dict[str, Any]:
+    """The value of everything the run may move: variables and coupled values, as ``list_variables`` gives them."""
     out = {}
-    for v in edits.list_variables_in(ops)["variables"]:
-        s, param = v["surface"], v["parameter"]
-        q = edits._name(ops, s)
-        expr = {"radius": f"(RDY {q})", "thickness": f"(THI {q})", "glass": f"(GLA {q})"}[param]
-        value, errors, _ = ops.soft(lambda expr=expr: ops.eva(expr))
-        out[f"S{s} {param}"] = None if errors else value
+    for v in listed["variables"] + listed["coupled"]:
+        for label, expr in variables_of.value_items(v).items():
+            value, errors, _ = ops.soft(lambda expr=expr: ops.eva(expr))
+            out[label] = None if errors else value
     return out
 
 
@@ -211,7 +211,8 @@ def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[d
         nonlocal snap
         if ops.cv.IsExecutingCommand:
             return {"ok": False, "error_detail": "A long command is already running."}
-        varying = edits.list_variables_in(ops)["variables"]
+        listed = edits.list_variables_in(ops, engine.start_dir)
+        varying = listed["variables"] + listed["coupled"]
         if not varying:
             return {"ok": False, "error_detail": "Nothing is variable. Pass variables, or use set_variables first.",
                     **({"snapshot": snap["label"]} if snap else {})}
@@ -219,7 +220,7 @@ def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[d
             snap = snapshot(ops)
             if not snap.get("ok", True):
                 return snap
-        before = {"variables": _variable_values(ops), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
+        before = {"variables": _variable_values(ops, listed), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
         engine.start_long(ops.cv, command)
         _last.clear()
         _last.update(command=command, constraints=normalised, before=before, snapshot=snap["label"],
@@ -242,7 +243,8 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
             return {"executing": True, "elapsed_s": round(time.time() - _last["started"], 1)}
         text = listing if listing is not None else engine.command_output()
         history = _history(text)
-        after = {"variables": _variable_values(ops), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
+        listed = edits.list_variables_in(ops, engine.start_dir)
+        after = {"variables": _variable_values(ops, listed), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
         changes = {
             k: {"before": _last["before"]["variables"].get(k), "after": v}
             for k, v in after["variables"].items()
@@ -261,6 +263,8 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
             "note": f"Undo with restore_snapshot('{_last['snapshot']}'). Constraints count as met within "
                     f"{EQUALITY_TOLERANCE:g} relative; each row gives the value reached.",
         }
+        if "unread" in listed:
+            out["variables_note"] = "variables may be incomplete. " + edits.UNREAD_NOTE
         unmet = [c for c in out["constraints"] if c.get("status") not in ("met", "value not readable as a database item")]
         if unmet:
             out["warning"] = f"{len(unmet)} constraint(s) not met."

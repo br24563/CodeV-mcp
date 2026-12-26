@@ -79,17 +79,17 @@ change before opening a pull request, and say which you ran. All but
 |---|---|
 | `reference_test` | The reference data against published glass values (no licence) |
 | `smoke_test` | Drives CODE V directly |
-| `edit_test` | Every edit tool on a sample lens, including a short optimization that must move the variables and nothing else |
+| `edit_test` | Every edit tool on a sample lens, including a short optimization that must move the variables and nothing else. `list_variables` against CODE V's own list, on aspheric, grating, zoomed and other kinds of variable |
 | `field_test` | Distortion and field curves against CODE V's own FIE listing, including the sign convention |
 | `idle_test` | The idle timeout with a 4-second limit: release, restore with edits and variables intact, no release during a long command |
 | `snapshot_test` | Saves, wrecks and restores a lens; a restore that does not match its fingerprint is reported |
 | `plot_test` | Every plot kind, from a deliberately long folder path |
-| `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names and lens notices. `--sweep` runs the read-only tools on every sample lens |
+| `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names, lens notices and the list of variables. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
 | `sysdata_test` | Fields, wavelengths and the aperture on an infinite-object and a finite-object lens, including the refusals and the warnings for apertures that override the aperture setting |
 | `tolerance_test` | `tolerance_analysis` on the Cooke triplet (RMS and MTF), a zoom lens and a decentered mirror system: each field's value with tolerances equals nominal plus probable change, repeated runs agree, no tolerances are left behind |
 | `monte_carlo_test` | Sets, reads back and deletes tolerances and compensators; compares TOR's sensitivity and inverse modes; runs `monte_carlo` on four metrics and a zoom lens, checking the lens, variables and tolerances come back unchanged. Checks `session_nominal` against TOR and `get_mtf`, and that aspheric, per-zoom and mirror lenses are fully frozen. On the double Gauss: qualifiers, rollback of a failed change, the inverse budget |
-| `optimize_test` | `optimize` on the Cooke triplet and a zoom lens: constraints met, undo by snapshot, wavefront error function, a constraint CODE V rejects. On the double Gauss: AUT's stop reason, `min_improvement`, and that a wavefront call's warnings do not leak into the next tool |
+| `optimize_test` | `optimize` on the Cooke triplet and a zoom lens: constraints met, undo by snapshot, wavefront error function, a constraint CODE V rejects, and aspheric, grating, per-zoom and coupled values in the report. On the double Gauss: AUT's stop reason, `min_improvement`, and that a wavefront call's warnings do not leak into the next tool |
 | `version_check OLD_DIR NEW_DIR` | Compares two CODE V installs without a licence: the COM methods the tools call, the manual pages they rely on, sample lenses and glass catalogs. Run it when a new CODE V version arrives |
 | `disconnect_test` | Whether a disconnect releases the licence seat: a clean exit, Claude Code's 300 ms kill, and an instant kill, whose leftover CODE V the next server must end |
 | `mcp_client_test` | Launches the server over stdio and calls its tools the way an agent would |
@@ -163,6 +163,8 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/server.py`: the MCP tool definitions and the result envelope
 - `src/codev_mcp/settings.py`: every setting, read from environment variables
 - `src/codev_mcp/edits.py`: lens edits with read-back checks
+- `src/codev_mcp/variables.py`: every kind of variable, read from the lens
+  written as commands
 - `src/codev_mcp/sysdata.py`: fields, wavelengths and aperture
 - `src/codev_mcp/apertures.py`: warnings for user apertures that override the
   aperture specification

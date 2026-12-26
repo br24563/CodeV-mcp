@@ -258,7 +258,7 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
                     setup_warnings += r["warnings"]
             ops.eva("(NUM S)")  # CODE V can hold a command's last error until the next request; raises if it did
             # Informational only: what TOLMONTE will see as variables.
-            listed, _, _ = ops.soft(lambda: edits.list_variables_in(ops)["variables"])
+            listed, _, _ = ops.soft(lambda: edits.list_variables_in(ops, engine.start_dir)["variables"])
             r = ops.cmd(f'sav "{paths["lens"]}"')
             if r["errors"] or not paths["lens"].is_file():
                 return refuse(ops, fingerprint, "Could not save the prepared lens. " + "; ".join(r["errors"]))
