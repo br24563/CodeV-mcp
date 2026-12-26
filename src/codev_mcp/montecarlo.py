@@ -40,7 +40,9 @@ METRICS = {
 # listing, write trial sequences, reference rays, accumulate, compensate the
 # nominal first, uniform 2D decenters. Trial values are read from the .dat file.
 OPTIONS = "NNNNNNNYN"
-FREEZE = "CCY SA 100; THC SA 100; GLC SA 100"
+# Every variable: aspheric, grating and per-zoom ones too, which CCY, THC and GLC SA leave free
+# for TOLCOMP to vary in each trial (and GLC SA is an error on a mirror). Solves are kept.
+FREEZE = "FRZ SA"
 CODES = edits.PARAMETER_CODES
 # What TOLMONTE declares for its metric macros, which leave their results in ^imagqual.
 METRIC_GLOBALS = ("gbl num ^imagqual(99,50)", "gbl num ^zposition(99)", "gbl num ^error", "gbl num ^degradation",
@@ -83,7 +85,7 @@ def session_nominal(ops: Ops, macro: str, params: str) -> tuple[dict[tuple[int, 
     values differ from TOLMONTE's nominal only by the refocus.
     """
     def evaluate() -> dict[tuple[int, int], float]:
-        zooms = range(1, int(ops.eva("(ZOOMCOUNT)")) + 1)
+        zooms = range(1, int(ops.cv.ZoomCount) + 1)
         active = [z for z in zooms if float(ops.eva(f"(POS Z{z})")) == 1.0]
         setup = [*METRIC_GLOBALS, *(f"^zposition({z}) == {1 if z in active else 0}" for z in zooms), "^error == 0"]
         for text in (*setup, f"in cv_macro:{macro}{params}"):
@@ -103,7 +105,7 @@ def session_nominal(ops: Ops, macro: str, params: str) -> tuple[dict[tuple[int, 
 
 def parse_listing(text: str) -> dict[str, Any]:
     out: dict[str, Any] = {"compensators": [], "cumulative": []}
-    if m := re.search(r"AUTO variables used for compensation\s*\n((?:\s*\d+\s+[A-Z]{3}\s+S\w+\s*\n)+)", text):
+    if m := re.search(r"AUTO variables used for compensation\s*\n((?:[ \t]*\d+[ \t]+[A-Z].*\n)+)", text):
         out["compensators"] = [" ".join(x.split()[1:]) for x in m.group(1).strip().splitlines()]
     if "CUMULATIVE PROBABILITY" in text:
         tail = text.split("CUMULATIVE PROBABILITY", 1)[1]
@@ -302,8 +304,8 @@ REFOCUS_NOTE = ("refocuses with AUT on the listed compensators, and evaluates th
                 "lens as it is, where TOR and the analysis tools start. The two can differ a lot, either way: the "
                 "refocus minimizes AUT's default error function (transverse ray aberrations), not the metric. "
                 "codev_change_cumulative is relative to nominal. ")
-UNCOMPENSATED_NOTE = ("and evaluates the metric. AUT has nothing to refocus, so nominal is the same as session_nominal, "
-                      "the metric on the session's lens. ")
+UNCOMPENSATED_NOTE = ("and evaluates the metric. AUT has nothing to refocus, so nominal matches session_nominal, "
+                      "the metric on the session's lens, to within CODE V's numerical noise. ")
 
 
 def pending(engine: CodeVEngine) -> bool:

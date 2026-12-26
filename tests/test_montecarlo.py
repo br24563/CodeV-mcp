@@ -60,6 +60,19 @@ def test_parse_listing():
                                                                        "97.7%": 0.012, "99.9%": 0.013}}
 
 
+def test_every_kind_of_variable_is_listed():
+    # Aspheric and grating coefficients, one zoom position, and a coupled pair.
+    rows = """
+          1      A   S1
+          2      HCO S2 C1
+          3      THI S3 Z2
+          4      CUY S4         CUY S5
+"""
+    out = montecarlo.parse_listing(LISTING.replace("\n          1      THI S7\n", rows))
+    assert out["compensators"] == ["A S1", "HCO S2 C1", "THI S3 Z2", "CUY S4 CUY S5"]
+    assert out["trials_reported"] == 4
+
+
 def test_parse_listing_zoom_and_no_compensators():
     out = montecarlo.parse_listing(ZOOM_LISTING)
     assert out["compensators"] == []
@@ -113,8 +126,7 @@ def test_build_command():
 def _ready(factory, tolerances=53):
     fake = factory.last
     fake.values["(NUM TOL)"] = float(tolerances)
-    fake.values["(ZOOMCOUNT)"] = 1.0
-    fake.outputs["CCY SA 100; THC SA 100; GLC SA 100"] = "Command End:"
+    fake.outputs["FRZ SA"] = "Command End:"
     fake.outputs["THC S2 0"] = "Command End:"
     fake.async_text = LISTING
 
@@ -138,6 +150,15 @@ def test_run_against_the_fake(make_engine):
     assert fake.commands[-1].lower().startswith("res ") and "before-monte-carlo" in fake.commands[-1]
     assert any("before-monte-carlo" in c for c in saves)
     assert montecarlo.result(eng, 0)["ok"] is False  # nothing pending any more
+
+
+def test_everything_is_frozen_not_only_radii_thicknesses_and_glasses(make_engine):
+    # CCY, THC and GLC leave aspheric and zoomed variables free, and CODE V rejects GLC SA on mirrors.
+    eng, factory = make_engine()
+    eng.start()
+    fake = _ready(factory)
+    assert _start(eng, None)["ok"]
+    assert fake.commands.index("FRZ SA") < fake.commands.index("THC S2 0")
 
 
 def test_refuses_a_lens_without_tolerances(make_engine):
@@ -264,9 +285,8 @@ def test_a_run_stopped_before_its_first_trial_says_so(make_engine):
     assert not list(montecarlo._folder(eng).iterdir())
 
 
-def _with_metric(factory, zooms=1.0):
+def _with_metric(factory):
     fake = _ready(factory)
-    fake.values["(ZOOMCOUNT)"] = zooms
     fake.values["(POS Z1)"] = 1.0
     fake.metric = {(1, 1): 0.0085748512, (1, 2): 0.046, (1, 3): 0.04}
     return fake
@@ -306,7 +326,7 @@ def test_the_note_does_not_claim_a_refocus_without_compensators(make_engine):
     fake.async_text = "Warning:  No AUTO variables defined for compensation\n" + LISTING.split("NOMINAL VALUE OF")[1]
     rep = _start(eng, [])
     assert rep["ok"] and rep["compensators"] == []
-    assert "refocuses" not in rep["note"] and "same as session_nominal" in rep["note"]
+    assert "refocuses" not in rep["note"] and "matches session_nominal" in rep["note"]
 
 
 def test_the_metric_macro_takes_the_runs_own_settings():
