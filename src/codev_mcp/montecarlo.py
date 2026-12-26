@@ -257,14 +257,15 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
                 if text != FREEZE:
                     setup_warnings += r["warnings"]
             ops.eva("(NUM S)")  # CODE V can hold a command's last error until the next request; raises if it did
-            # Informational only: what TOLMONTE will see as variables.
-            listed, _, _ = ops.soft(lambda: edits.list_variables_in(ops, engine.start_dir)["variables"])
+            # Informational only: what TOLMONTE will see as variables, and the solves it keeps.
+            listed, _, _ = ops.soft(lambda: edits.list_variables_in(ops, engine.start_dir))
             r = ops.cmd(f'sav "{paths["lens"]}"')
             if r["errors"] or not paths["lens"].is_file():
                 return refuse(ops, fingerprint, "Could not save the prepared lens. " + "; ".join(r["errors"]))
         except Exception as exc:  # the lens is already changed, so never leave without putting it back
             return refuse(ops, fingerprint, f"Could not prepare the lens: {exc}")
-        return {"tolerances": tolerances, "variables": listed or [], "fingerprint": fingerprint,
+        return {"tolerances": tolerances, "variables": (listed or {}).get("variables", []),
+                "solves": listed["solves"] if listed else None, "fingerprint": fingerprint,
                 "nominal": nominal, "nominal_problem": nominal_problem,
                 "setup_notes": [w.split("\n")[0].strip() for w in setup_warnings]}
 
@@ -292,7 +293,7 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
         "paths": paths, "command": command, "metric": metric, "threshold": threshold, "trials": trials,
         "fingerprint": prep["fingerprint"], "compensators_requested": prep["variables"],
         "tolerances": prep["tolerances"], "setup_notes": prep["setup_notes"], "started": time.time(),
-        "nominal": prep["nominal"], "nominal_problem": prep["nominal_problem"],
+        "solves": prep["solves"], "nominal": prep["nominal"], "nominal_problem": prep["nominal_problem"],
         "errors": list(started.get("errors", [])), "warnings": list(started.get("warnings", [])),
         "session": engine.session_id,
     }
@@ -306,6 +307,22 @@ REFOCUS_NOTE = ("refocuses with AUT on the listed compensators, and evaluates th
                 "codev_change_cumulative is relative to nominal. ")
 UNCOMPENSATED_NOTE = ("and evaluates the metric. AUT has nothing to refocus, so nominal matches session_nominal, "
                       "the metric on the session's lens, to within CODE V's numerical noise. ")
+
+
+def _uncompensated_note(solves: list[dict] | None) -> str:
+    """What still adjusts the trials of a run without compensators. ``solves`` is None if they could not be read."""
+    if solves is None:
+        return ("No compensators. Any solves of the lens, which could not be read, still act in every trial; a paraxial image "
+                "solve (PIM) refocuses each one.")
+    active = [s for s in solves if s["solve"] != "PIK"]  # a pickup copies another value
+    if not active:
+        return "No compensation: the trials were evaluated as perturbed."
+    names = ", ".join(f"{s['solve']} on S{s['surface']} {s['parameter']}" for s in active)
+    note = f"No compensators, but the lens's solves still act in every trial: {names}."
+    if any(s["solve"] == "PIM" for s in active):
+        note += (" PIM is the paraxial image solve: it refocuses each trial to its paraxial image. For trials at a fixed "
+                 "image distance, remove it first (run_command PIM No).")
+    return note
 
 
 def pending(engine: CodeVEngine) -> bool:
@@ -368,7 +385,7 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
         report["error_detail"] = "TOLMONTE wrote no data file; it may have failed or been stopped."
     report["compensators"] = listing["compensators"]
     if not listing["compensators"]:
-        report["compensators_note"] = "No compensation: the trials were evaluated as perturbed."
+        report["compensators_note"] = _uncompensated_note(job["solves"])
     if job["setup_notes"]:
         report["setup_notes"] = job["setup_notes"]
     if job["nominal_problem"]:

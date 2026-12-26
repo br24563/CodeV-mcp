@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from codev_mcp import montecarlo
+from test_parsers import _lis
 
 LISTING = """CODE V> out n
 Warning: The 'Apertures Used' flag (CA Y|N) recognizes default
@@ -327,6 +328,45 @@ def test_the_note_does_not_claim_a_refocus_without_compensators(make_engine):
     rep = _start(eng, [])
     assert rep["ok"] and rep["compensators"] == []
     assert "refocuses" not in rep["note"] and "matches session_nominal" in rep["note"]
+
+
+def _uncompensated(make_engine, thc):
+    """The report of a run without compensators, on a lens whose last thickness has this code in the listing."""
+    eng, factory = make_engine()
+    eng.start()
+    fake = _with_metric(factory)
+    fake.outputs["LIS"] = _lis().replace("PIM", f"{thc:>3}")
+    fake.stop = 2
+    fake.async_text = "Warning:  No AUTO variables defined for compensation\n" + LISTING.split("NOMINAL VALUE OF")[1]
+    rep = _start(eng, [])
+    assert rep["ok"] and rep["compensators"] == [], rep
+    return rep
+
+
+def test_an_image_solve_is_not_called_no_compensation(make_engine):
+    # The solves are kept, so PIM moves the image to the paraxial focus of every trial.
+    note = _uncompensated(make_engine, "PIM")["compensators_note"]
+    assert "No compensation" not in note and "as perturbed" not in note
+    assert "PIM" in note and "S2 thickness" in note and "refocus" in note
+
+
+def test_a_solve_that_is_not_the_image_solve_is_named_without_claiming_a_refocus(make_engine):
+    note = _uncompensated(make_engine, "HMY")["compensators_note"]
+    assert "No compensation" not in note and "HMY" in note and "refocus" not in note
+
+
+@pytest.mark.parametrize("code", ["100", "PIK"])  # a pickup ties two values together; it compensates nothing
+def test_no_solves_and_no_compensators_is_no_compensation(make_engine, code):
+    assert _uncompensated(make_engine, code)["compensators_note"].startswith("No compensation")
+
+
+def test_solves_that_could_not_be_read_are_not_called_absent(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _with_metric(factory)  # the fake's own listing has no surface table
+    fake.async_text = "Warning:  No AUTO variables defined for compensation\n" + LISTING.split("NOMINAL VALUE OF")[1]
+    note = _start(eng, [])["compensators_note"]
+    assert "No compensation" not in note and "could not be read" in note
 
 
 def test_the_metric_macro_takes_the_runs_own_settings():

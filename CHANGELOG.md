@@ -115,6 +115,10 @@ described in the README's Support section.
 - `optimize` reports the change of all of those, and of coupled values, and
   runs when they are the only ones that vary. It refused, saying that nothing
   was variable.
+- `monte_carlo` without compensators no longer says "No compensation" when the
+  lens has solves, which CODE V applies in every trial: a paraxial image solve
+  (PIM) refocuses each one. `compensators_note` names them. The figures are
+  unchanged.
 - `set_variables` no longer reports an edit behind an aspheric surface as
   failed.
 
