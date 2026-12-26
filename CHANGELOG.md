@@ -106,6 +106,17 @@ described in the README's Support section.
   failed when CODE V only spells its code differently: `517.642` is read back
   as `517000.642000`, and `1.51680:64.170` as `1.5168:64.17`. A code that CODE V
   turns into another glass, such as `017.642`, is still a failure.
+- `list_variables` lists every kind of variable. It said that everything not
+  listed was frozen, but left out aspheric, grating, decenter, tilt and other
+  coefficients, variables at later zoom positions, and everything behind the
+  first aspheric surface, solves included. New entries have CODE V's name for
+  the value and its control `code`, and zoomed ones their `zooms`. If CODE V
+  cannot write the lens out to be read, `note` says what may be missing.
+- `optimize` reports the change of all of those, and of coupled values, and
+  runs when they are the only ones that vary. It refused, saying that nothing
+  was variable.
+- `set_variables` no longer reports an edit behind an aspheric surface as
+  failed.
 
 ## [0.4.0] - 2026-12-16
 

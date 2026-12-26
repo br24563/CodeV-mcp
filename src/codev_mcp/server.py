@@ -526,7 +526,12 @@ def set_variables(changes: list[VariableChange], release_solves: bool = False) -
 
 @mcp.tool(annotations=_read_only())
 def list_variables() -> dict[str, Any]:
-    """Current optimization variables, couplings and solves. Everything else is frozen."""
+    """Current optimization variables, couplings and solves.
+
+    Covers every kind of variable: radii, thicknesses and glasses, and by CODE V's
+    names aspheric, grating, decenter and other coefficients, with the zoom
+    positions of a zoomed value. `note` says what holds for values not listed.
+    """
     return edits.list_variables(engine)
 
 

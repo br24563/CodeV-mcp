@@ -47,6 +47,7 @@ class FakeCodeV:
         self.timeouts_seen: list[int] = []  # CommandTimeout as each Command ran
         self.killed = threading.Event()  # set by a test's stand-in for ending the process
         self.outputs: dict[str, str] = {}
+        self.sequence: str | None = None  # the lens as commands, which WRL writes; None makes WRL fail
         self.values: dict[str, Any] = {}  # extra database items, keyed by upper-case expression
         self.async_text: str | None = None  # listing an AsyncCommand produces
         self._held: list[str] = []  # warnings CODE V hands over only on the next request
@@ -315,6 +316,10 @@ class FakeCodeV:
             path = text.strip()[4:].strip().strip('"')
             with open(path, "wb") as fh:
                 fh.write(b"fake lens")
+            return "Command End:\r\n"
+        if up.startswith("WRL ") and self.sequence is not None:
+            with open(text.strip()[4:].strip().strip('"'), "w", encoding="utf-8") as fh:
+                fh.write(self.sequence)
             return "Command End:\r\n"
         if up.startswith("RES "):
             for text in self.lens_warnings:

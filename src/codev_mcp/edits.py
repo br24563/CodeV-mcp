@@ -14,11 +14,12 @@ import math
 import re
 from typing import Any
 
+from codev_mcp import variables
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 from codev_mcp.inputs import glass_error
+from codev_mcp.variables import PARAMETER_CODES
 
 FLAT = 1e10  # CODE V reports a flat surface as radius 1e18
-PARAMETER_CODES = {"radius": "CCY", "thickness": "THC", "glass": "GLC"}
 
 
 # -- helpers --------------------------------------------------------------------
@@ -137,10 +138,11 @@ _ROW = re.compile(r"^\s*>?\s*(OBJ|STO|IMG|\d+):")
 
 
 def control_codes(ops: Ops) -> list[dict]:
-    """Per-surface CCY/THC/GLC codes, parsed from LIS.
+    """Per-surface CCY/THC/GLC codes and solves, parsed from LIS.
 
     The (VAR Ik) database items go stale after a variable is frozen or
-    coupled, so the listing is the reliable source.
+    coupled, so the listing is the reliable source. A zoomed value has its
+    code at the first zoom position here.
     """
     text = ops.cmd("LIS")["output"]
     lines = text.splitlines()
@@ -153,11 +155,11 @@ def control_codes(ops: Ops) -> list[dict]:
     last, stop = _last(ops), int(ops.eva("(STO)"))
     rows = []
     for ln in lines[header_i + 1 :]:
-        if not ln.strip():
+        if ln.startswith("SPECIFICATION DATA"):
             break
         m = _ROW.match(ln)
         if not m:
-            continue  # continuation lines such as glass details
+            continue  # details of a surface (aspheric coefficients, glasses) and the blank line after them
         label = m.group(1)
         surface = {"OBJ": 0, "IMG": last, "STO": stop}.get(label)
         surface = int(label) if surface is None else surface
@@ -349,31 +351,45 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
     return engine.with_ops(fn)
 
 
-def list_variables_in(ops: Ops) -> dict:
-    """Same as ``list_variables``, inside an existing COM call."""
-    variables, coupled, solves = [], [], []
+ZOOM_NOTE = " zooms gives the zoom positions at which a zoomed value varies; it varies on its own at each."
+OTHER_NOTE = (" Parameters other than radius, thickness and glass have CODE V's names (A is the 4th-order aspheric "
+              "coefficient); set_variables does not cover them, so freeze one with run_command, e.g. AC S1 100 for "
+              "the code AC S1.")
+COUPLED_NOTE = " Coupled entries with the same group vary together; a negative group varies with opposite sign."
+UNREAD_NOTE = ("Only radii, thicknesses and glasses could be read, a zoomed one at zoom position 1. Aspheric, "
+               "grating, decenter, per-zoom and other values may be variable too; run_command LIS shows most of "
+               "their control codes (0 is variable).")
+
+
+def list_variables_in(ops: Ops, folder: str) -> dict:
+    """Same as ``list_variables``, inside an existing COM call. ``folder`` is where CODE V can write a file."""
+    varying, coupled, solves = [], [], []
     for row in control_codes(ops):
         for param, code in PARAMETER_CODES.items():
             value = row.get(code)
             desc = _describe_code(value)
             entry = {"surface": row["surface"], "parameter": param}
             if desc == "variable":
-                variables.append(entry)
+                varying.append(entry)
             elif desc.startswith("coupled"):
                 coupled.append({**entry, "group": int(value)})
             elif desc.startswith("solve"):
                 solves.append({**entry, "solve": value})
-    return {
-        "variables": variables,
-        "coupled": coupled,
-        "solves": solves,
-        "note": "Everything not listed is frozen. Coupled entries with the same group vary "
-        "together; a negative group varies with opposite sign.",
-    }
+    every, errors, _ = ops.soft(lambda: variables.read(ops, folder))
+    if every is None:
+        return {"variables": varying, "coupled": coupled, "solves": solves,
+                "unread": "; ".join(dict.fromkeys(errors)), "note": UNREAD_NOTE + COUPLED_NOTE}
+    listed = every["variables"] + every["coupled"]
+    note = "Everything not listed is frozen, or follows a solve or a pickup." + COUPLED_NOTE
+    if any("zooms" in e for e in listed):
+        note += ZOOM_NOTE
+    if any("code" in e for e in listed):
+        note += OTHER_NOTE
+    return {**every, "solves": solves, "note": note}
 
 
 def list_variables(engine: CodeVEngine) -> dict:
-    return engine.with_ops(list_variables_in)
+    return engine.with_ops(lambda ops: list_variables_in(ops, engine.start_dir))
 
 
 def insert_surface(

@@ -6,12 +6,13 @@ Takes a CODE V licence seat for a few seconds.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from codev_mcp import edits  # noqa: E402
+from codev_mcp import edits, variables  # noqa: E402
 from codev_mcp.engine import CodeVEngine  # noqa: E402
 
 failures: list[str] = []
@@ -136,6 +137,58 @@ def main() -> int:
 
         r = edits.set_variables(eng, [{"surface": 1, "parameter": "glass", "vary": True}])
         check("variable glass confirmed with a note", r["ok"] and r["notes"], r)
+
+        # Kinds of variable that radius, thickness and glass do not cover. CODE V's own list
+        # (VAR Ik) is right just after a lens is loaded, so it is what to compare with.
+        def named(entries: list[dict]) -> set[str]:
+            """As CODE V names them: a varying radius is a curvature."""
+            return {x.strip("()").replace("RDY", "CUY") for e in entries for x in variables.value_items(e).values()}
+
+        def by_codev() -> set[str]:
+            def fn(ops):
+                n = int(ops.eva("(NUM VAR)"))
+                return {"names": [str(ops.eva(f"(VAR I{i})")) for i in range(1, n + 1)]}
+            # A composite variable is named by its first value; "A   S1" is A at S1.
+            return {" ".join(re.match(r"\w+\s+\w+(?: [CZ]\d+)*", v).group().split())
+                    for v in eng.with_ops(fn)["names"]}
+
+        eng.command("res cv_lens:bindoub")
+        r = edits.list_variables(eng)
+        check("aspheric and grating variables are listed", r["ok"] and named(r["variables"]) == by_codev() >= {
+              "A S1", "B S1", "C S1", "HCO S2 C1", "HCO S2 C3", "CUY S3", "THI S5"}, r)
+        check("... and the solve behind the aspheric surface",
+              {"surface": 4, "parameter": "thickness", "solve": "PIM"} in r["solves"], r["solves"])
+        r = edits.set_variables(eng, [{"surface": 4, "parameter": "radius", "vary": True}])
+        check("an edit behind an aspheric surface is confirmed", r["ok"] and r["results"][0]["now"] == "variable", r)
+        eng.command("res cv_lens:beamex")
+        r = edits.list_variables(eng)
+        check("per-zoom variables are listed by position", named(r["variables"]) == by_codev()
+              and {"surface": 3, "parameter": "thickness", "zooms": [1, 2, 3, 4, 5]} in r["variables"], r)
+        eng.command("THC S3 Z2 100")
+        check("one zoom position frozen", {"surface": 3, "parameter": "thickness", "zooms": [1, 3, 4, 5]}
+              in edits.list_variables(eng)["variables"])
+
+        # Every other kind, on one lens: conic, tilt, tilt offset, blaze (which the listing leaves out),
+        # special surface, field accommodation, couplings, a coefficient varied at some zoom positions only.
+        eng.command("res cv_lens:cooke1; FRZ SA; ASP S1; KC S1 0; AC S1 3; ADE S4 1; ADC S4 0; XOC S4 0; BDC S4 -3")
+        eng.command("DIF GRT S6; GRO S6 1; GSP S6 .01; RSC S6 0; BLC S6 0; SPS ZRN S5; SCO S5 C4 1E-5; SCC S5 C4 0")
+        eng.command("ZOO 3; ZOO B S1 1E-9 2E-9 3E-9; ZOO BC S1 100 0 0; THC SO 0")
+        r = edits.list_variables(eng)
+        expected = {"K S1", "ADE S4", "XOD S4", "GSP S6", "BLD S6", "SCO S5 C4", "B S1 Z2", "B S1 Z3", "THI SO"}
+        check("every kind of variable is listed", r["ok"] and named(r["variables"]) == expected, r)
+        check("... and couplings", {(c["code"], c["group"]) for c in r["coupled"]} == {("AC S1", 3), ("BDC S4", -3)},
+              r["coupled"])
+        values = eng.evaluate_many({x: x for e in r["variables"] for x in variables.value_items(e).values()})
+        check("their values can be read", values["ok"] and len(values["values"]) == len(expected), values)
+        eng.command("FRZ SA")
+        r = edits.list_variables(eng)
+        check("nothing varies after FRZ SA", r["variables"] == r["coupled"] == [] and "Everything not listed" in r["note"], r)
+        eng.command("res cv_lens:telescope1")
+        r = edits.list_variables(eng)
+        check("variables of a field are listed", {"field": 1, "parameter": "ACM", "code": "CCM F1"} in r["variables"]
+              and "ACM F1" in by_codev(), r)
+        left = [str(p) for p in Path(eng.start_dir).rglob("variables-*")]
+        check("no written lens is left behind", not left, left)
 
         # -- surfaces and stop -------------------------------------------------
         eng.command("res cv_lens:cooke1")

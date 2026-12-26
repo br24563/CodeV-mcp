@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from codev_mcp import server  # noqa: E402
+from codev_mcp import server, variables  # noqa: E402
 from codev_mcp.engine import CodeVEngine  # noqa: E402
 
 LENSES = {
@@ -66,6 +66,21 @@ def check_lens(name: str, full: bool = True) -> dict:
     if not r["ok"]:
         return results
     opened = r
+
+    # CODE V's own list of variables, which is right just after loading; it cuts long composite names short.
+    def by_codev(ops):
+        return {"names": [str(ops.eva(f"(VAR I{i})")) for i in range(1, int(ops.eva("(NUM VAR)")) + 1)]}
+    names = [re.findall(r"[A-Z]\w* +[SF]\d+(?: [CZ]\d+)*", v) for v in server.engine.with_ops(by_codev).get("names", [])]
+    names = {" ".join(x.split()) for v in names for x in v}
+    v = server.list_variables()
+    listed = {x.strip("()").replace("RDY", "CUY").replace(" SO", " S0") for e in v.get("variables", []) + v.get("coupled", [])
+              for x in variables.value_items(e).values()}
+    # A variable glass is GLN and GLV to CODE V.
+    names = {re.sub("^GL[NV]", "GLA", x) for x in names}
+    missed = {x for x in names if x not in listed}
+    extra = listed - names if not v.get("coupled") else set()  # partners of a coupling can be in the part cut off
+    record("variables", v["ok"] and "unread" not in v and not missed and not extra,
+           f"{len(listed)} listed, missed {sorted(missed)}, extra {sorted(extra)}, {v.get('unread', '')}")
 
     s = server.get_system_summary()
     counts = s.get("counts", {})
@@ -137,9 +152,6 @@ def check_lens(name: str, full: bool = True) -> dict:
            or (not full and "field map" in fa.get("error_detail", "")))
     if not full:
         return results
-
-    v = server.list_variables()
-    record("list_variables", v["ok"], f"{len(v.get('variables', []))} variables, {len(v.get('solves', []))} solves")
 
     p = server.plot("layout", None, 800)
     images = [c for c in p[1:]]
