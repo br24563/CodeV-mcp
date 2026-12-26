@@ -102,6 +102,10 @@ described in the README's Support section.
   per-zoom variables of the lens stayed free, so CODE V re-optimized them in
   every trial, as no real build is, and the report did not list them.
   It also runs on lenses with mirrors, which it refused (#30).
+- `set_surface` and `insert_surface` no longer report a fictitious glass as
+  failed when CODE V only spells its code differently: `517.642` is read back
+  as `517000.642000`, and `1.51680:64.170` as `1.5168:64.17`. A code that CODE V
+  turns into another glass, such as `017.642`, is still a failure.
 
 ## [0.4.0] - 2026-12-16
 
