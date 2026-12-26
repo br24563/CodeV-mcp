@@ -174,6 +174,15 @@ def main() -> int:
         zp = server.monte_carlo(trials=2, compensators=[])
         check("zoom lens: session_nominal agrees at every zoom position", zp["ok"] and nominals(zp)[0] == nominals(zp)[1],
               nominals(zp))
+
+        # Variables that radius, thickness and glass codes do not cover, and mirrors.
+        for lens, what in (("bindoub", "aspheric and grating"), ("beamex", "per-zoom"), ("cassrc", "mirror")):
+            server.open_lens(f"cv_lens:{lens}")
+            last = server.get_system_summary()["counts"]["surfaces"] - 1
+            server.set_tolerances(defaults=server.SurfaceRange(first=1, last=last - 1))
+            x = server.monte_carlo(trials=2, compensators=[])
+            check(f"{lens}: {what} variables are frozen too", x["ok"] and x["compensators"] == []
+                  and nominals(x)[0] == nominals(x)[1], x)
     finally:
         server.engine.shutdown()
         server.engine.stop()

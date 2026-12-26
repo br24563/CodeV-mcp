@@ -98,6 +98,10 @@ described in the README's Support section.
   evaluates it, on AUT's default error function and not on the metric, so
   `nominal` can be far from TOR's and the session's. The note now says so; it
   said that they differ "slightly" (#30).
+- `monte_carlo` varies only the compensators it is given. Aspheric, grating and
+  per-zoom variables of the lens stayed free, so CODE V re-optimized them in
+  every trial, as no real build is, and the report did not list them.
+  It also runs on lenses with mirrors, which it refused (#30).
 
 ## [0.4.0] - 2026-12-16
 
