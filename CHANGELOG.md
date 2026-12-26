@@ -6,8 +6,35 @@ described in the README's Support section.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Changed
 
+- **Glasses are named with their catalog.** `get_surface_table`,
+  `set_surface`, `insert_surface` and `delete_surface` give `NBK7_SCHOTT`
+  instead of `NBK7`, as the same name can be in several catalogs. If you
+  compare the glass names these tools return, include the catalog.
+  `set_surface` checks the catalog too, and no longer reports a private glass
+  (`'NAME'`) as failed (#32).
+- **Messages about a lens's glasses moved from `warnings` to a new
+  `lens_notices` field**, once per lens. They are what CODE V says each time it
+  loads the lens: discontinued, availability to be checked, index data for
+  another temperature. They came back on every `restore_snapshot`, inverse
+  `tolerance_analysis` and `monte_carlo`, and buried real warnings.
+  `open_lens` and `run_command` always report them (#34).
+- `set_fields` sets X values to 0 and weights to 1 when they are not given;
+  CODE V kept the old ones if the number and type of fields stayed the same.
+- **`list_variables` lists every kind of variable.** It said that everything
+  not listed was frozen, but left out aspheric, grating, decenter, tilt and
+  other coefficients, variables at later zoom positions, and everything behind
+  the first aspheric surface, solves included. New entries have CODE V's name
+  for the value and its control `code`, and zoomed ones their `zooms`. If you
+  read this list, do not expect only radii, thicknesses and glasses, or a
+  `surface` in every entry. If CODE V cannot write the lens out to be read,
+  `note` says what may be missing.
+- `optimize` reports the change of all of those, and of coupled values, and
+  runs when they are the only ones that vary. It refused, saying that nothing
+  was variable.
 - CI checks that every new commit carries its author's DCO sign-off (#29).
 
 ### Fixed
@@ -35,8 +62,6 @@ described in the README's Support section.
   in Monte Carlo, TOR and tolerance edits.
 - `run_command` and `start_long_command` run every line of a command given on
   several lines. CODE V itself runs only the first and ignores the rest.
-- `set_fields` sets X values to 0 and weights to 1 when they are not given;
-  CODE V kept the old ones if the number and type of fields stayed the same.
 - A title or glass code that looks like a number stays text, so setting glass
   `517642` is no longer reported as failed.
 - A background CODE V that crashes is replaced on the next call, and the call
@@ -83,16 +108,6 @@ described in the README's Support section.
 - The note of a polychromatic `get_wavefront_error` explains `wavelength_nm`:
   waves are counted at an effective wavelength, weighted as the PSF peak is,
   not at the reference wavelength (#37).
-- `get_surface_table`, `set_surface`, `insert_surface` and `delete_surface`
-  give glasses with their catalog, `NBK7_SCHOTT` instead of `NBK7`, as the same
-  name can be in several. `set_surface` checks the catalog too, and no longer
-  reports a private glass (`'NAME'`) as failed (#32).
-- What CODE V says about a lens's glasses each time it loads the lens
-  (discontinued, availability to be checked, index data for another
-  temperature) is reported once per lens in a new `lens_notices` field, not in
-  `warnings`. It came back on every `restore_snapshot`, inverse
-  `tolerance_analysis` and `monte_carlo`, and buried real warnings.
-  `open_lens` and `run_command` always report it (#34).
 - `monte_carlo` gives each field's `session_nominal`, the metric on the lens as
   it is, beside `nominal`. CODE V's TOLMONTE refocuses the nominal before it
   evaluates it, on AUT's default error function and not on the metric, so
@@ -106,15 +121,6 @@ described in the README's Support section.
   failed when CODE V only spells its code differently: `517.642` is read back
   as `517000.642000`, and `1.51680:64.170` as `1.5168:64.17`. A code that CODE V
   turns into another glass, such as `017.642`, is still a failure.
-- `list_variables` lists every kind of variable. It said that everything not
-  listed was frozen, but left out aspheric, grating, decenter, tilt and other
-  coefficients, variables at later zoom positions, and everything behind the
-  first aspheric surface, solves included. New entries have CODE V's name for
-  the value and its control `code`, and zoomed ones their `zooms`. If CODE V
-  cannot write the lens out to be read, `note` says what may be missing.
-- `optimize` reports the change of all of those, and of coupled values, and
-  runs when they are the only ones that vary. It refused, saying that nothing
-  was variable.
 - `monte_carlo` without compensators no longer says "No compensation" when the
   lens has solves, which CODE V applies in every trial: a paraxial image solve
   (PIM) refocuses each one. `compensators_note` names them. The figures are
