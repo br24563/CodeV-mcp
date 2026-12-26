@@ -19,5 +19,5 @@ A substitution is judged by the lens after re-optimization, not by how close the
 
 - `lookup_glass` and `search_glass` are off unless the user has turned on the manual and glass tools setting (`CODEV_REFERENCE_TOOLS`). If they return `ok: false` naming it, tell the user, and ask for candidate glasses or for them to turn it on.
 - Glass names use CODE V's `NAME_CATALOG` form, e.g. `NBK7_SCHOTT`; `lookup_glass` accepts either and suggests near names.
-- Opening a lens can warn that a glass is no longer available and name CODE V's own replacement. Treat that as a candidate to test, not an answer.
+- Opening a lens can say, in `lens_notices`, that a glass is no longer available and name CODE V's own replacement. Treat that as a candidate to test, not an answer.
 - Thermal and transmission data matter for some uses; mention them when the user's application involves temperature range or UV/IR.

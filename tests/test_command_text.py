@@ -62,7 +62,7 @@ def test_a_glass_code_is_confirmed(make_engine):
     fake.outputs["GLA S1 517642"] = ""
     fake.values["(GLA S1)"] = "517642"
     r = edits.set_surface(eng, 1, None, None, "517642", None, False)
-    assert r["applied"][0]["to"] == "517642" and "error_detail" not in r
+    assert r["applied"][0]["to"] == "517642_SCHOTT" and "error_detail" not in r
 
 
 def test_snapshots_saved_with_the_old_number_form_still_match():

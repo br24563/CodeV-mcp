@@ -10,7 +10,9 @@ Every public method returns a plain dict "envelope":
 
 ``errors`` and ``warnings`` are the messages CODE V raised while the call ran
 (collected from the COM events), so a caller can tell a command that ran from
-a command that ran cleanly. Nothing here raises for an engine-side failure.
+a command that ran cleanly. What CODE V says about the lens's glasses every
+time it loads the lens goes in ``lens_notices`` instead, once per lens.
+Nothing here raises for an engine-side failure.
 """
 
 from __future__ import annotations
@@ -52,6 +54,18 @@ UNWIND_S = 30.0
 NOTICE_KEYS = ("session_notice", "ended_leftover_codev")
 _collecting = threading.local()
 
+# What CODE V says about a lens's glasses whenever it loads the lens or a glass
+# is entered: discontinued, availability to be checked, or index data for
+# another temperature. Reported once per lens, as `lens_notices`. These are the
+# only such messages its sample lenses raise; any other stays a warning.
+_LENS_NOTICE = re.compile(r"(Warning: )?(Glass .+ is no longer available from |"
+                          r"Please check on the availability of Glass |"
+                          r"(Material \S+|\S+ material) indices are measured at )")
+
+
+def _is_lens_notice(warning: str) -> bool:
+    return _LENS_NOTICE.match(" ".join(warning.split())) is not None
+
 
 @contextmanager
 def collect_notices() -> Iterator[dict[str, Any]]:
@@ -74,6 +88,9 @@ def _remember_notices(result: dict) -> None:
         for key in NOTICE_KEYS:
             if key in result:
                 found.setdefault(key, result[key])
+        for text in result.get("lens_notices", []):
+            if text not in found.setdefault("lens_notices", []):
+                found["lens_notices"].append(text)
 
 
 class _EventLog:
@@ -104,6 +121,13 @@ class _EventLog:
             del self.errors[e0:]
             del self.warnings[w0:]
         return errors, warnings
+
+    def take_lens_notices(self) -> list[str]:
+        """Remove and return the warnings that are lens notices."""
+        with self._lock:
+            notices = [w for w in self.warnings if _is_lens_notice(w)]
+            self.warnings[:] = [w for w in self.warnings if not _is_lens_notice(w)]
+        return notices
 
     def drain(self) -> dict[str, list[str]]:
         with self._lock:
@@ -205,6 +229,9 @@ class CodeVEngine:
         self._idle_label: str | None = None
         self._notice: dict | None = None
         self._orphans_ended: list[int] = []  # CODE V pids a dead server left, ended at start
+        self._noticed: dict[str | None, set[str]] = {}  # lens title -> its lens notices reported so far
+        self._title: str | None = None  # of the lens, when last asked for
+        self._restart_notices: list[str] = []  # new ones, from bringing the lens back after an idle release
         self.last_idle_stop: dict | None = None
         self._watch_stop = threading.Event()
         self._watchdog: threading.Thread | None = None
@@ -236,21 +263,43 @@ class CodeVEngine:
 
         Returns False when CODE V turns out to be gone (it crashed or was closed).
         """
-        cv = self._cv
-        if cv is None:
-            return True
         try:
-            if not cv.IsExecutingCommand:
-                # The request clears CommandOutput, where a finished long command's
-                # listing waits to be read; keep it for command_output(). Empty means
-                # an earlier flush (or evaluation) cleared it: keep the copy we have.
-                output = str(cv.CommandOutput or "")
-                if output:
-                    self._last_output = output
-                cv.EvaluateExpression("(NUM S)")
+            self._ask("(NUM S)")
         except Exception as exc:
             return not _looks_disconnected(_describe(exc))
         return True
+
+    def _ask(self, expression: str) -> Any:
+        """Evaluate something between commands; None while a long command runs, as it would wait for it."""
+        cv = self._cv
+        if cv is None or cv.IsExecutingCommand:
+            return None
+        # The request clears CommandOutput, where a finished long command's
+        # listing waits to be read; keep it for command_output(). Empty means
+        # an earlier flush (or evaluation) cleared it: keep the copy we have.
+        output = str(cv.CommandOutput or "")
+        if output:
+            self._last_output = output
+        return cv.EvaluateExpression(expression)
+
+    def _new_lens_notices(self, notices: list[str], report_all: bool = False) -> list[str]:
+        """Those not reported for this lens yet, each once (COM thread). ``report_all``: known ones too.
+
+        Lenses are told apart by title. Two with the same title share what was
+        reported, but opening a lens reports all of its notices anyway.
+        """
+        if not notices:
+            return []
+        try:
+            title = self._ask("(TIT)")
+            if title is not None:
+                self._title = str(title)
+        except Exception:
+            pass
+        known = self._noticed.setdefault(self._title, set())
+        new = [n for n in dict.fromkeys(notices) if report_all or n not in known]
+        known.update(notices)
+        return new
 
     def command_output(self) -> str:
         """CommandOutput as the last command left it (the full listing of a finished
@@ -265,8 +314,11 @@ class CodeVEngine:
         live = str(self._cv.CommandOutput or "") if self._cv is not None else ""
         return live or self._last_output or ""
 
-    def _run(self, fn: Callable[[], dict], deadline: float | None = None) -> dict:
+    def _run(self, fn: Callable[[], dict], deadline: float | None = None, all_notices: bool = False) -> dict:
         """Run ``fn`` on the COM thread and attach the events it produced.
+
+        ``all_notices`` reports the lens notices it raised even if this lens's
+        were reported before.
 
         If it has not answered within ``deadline`` seconds of starting (default
         ``call_deadline_s``), see ``_missed_deadline``; if it cannot start, see
@@ -286,11 +338,16 @@ class CodeVEngine:
                 self._disconnect_abandoned(cv)
                 return result
             alive = self._flush_events()
+            notices = self._new_lens_notices(self._log.take_lens_notices(), all_notices)
+            notices = list(dict.fromkeys(self._restart_notices + notices))
+            self._restart_notices = []
             events = self._log.drain()
             if events["errors"] or "exception" in result:
                 result["ok"] = False
             result.setdefault("ok", True)
             result.update(events)
+            if notices:
+                result["lens_notices"] = notices
             if self._notice:
                 result["session_notice"] = self._notice
                 self._notice = None
@@ -615,6 +672,8 @@ class CodeVEngine:
             except Exception as exc:
                 restored, ok = {"error": _describe(exc)}, False
             same_lens = ok
+            # Not raised by the call that is starting CODE V, even one that reports all of its own.
+            self._restart_notices = self._new_lens_notices(self._log.take_lens_notices())
             self._notice = {
                 "event": "CODE V was stopped after "
                 f"{self.last_idle_stop['idle_minutes'] if self.last_idle_stop else '?'} minutes idle "
@@ -834,7 +893,8 @@ class CodeVEngine:
             return {"command": command, "output": output, "output_truncated": clipped}
 
         deadline = max(self.call_deadline_s, timeout_s + COMMAND_DEADLINE_GRACE_S) if timeout_s else None
-        return self._run(fn, deadline)
+        # The command may load a lens, so report every lens notice it raises.
+        return self._run(fn, deadline, all_notices=True)
 
     def evaluate(self, expression: str) -> dict:
         def fn() -> dict:

@@ -34,7 +34,9 @@ Every tool returns an envelope with `ok`, `errors` and `warnings`. CODE V
 often accepts a command and only prints a warning, so a call that returned is
 not proof it did what you meant: check `ok`, read `warnings`, and confirm an
 edit by reading the value back with `evaluate` or `get_surface_table`.
-When `ok` is false, `error_detail` says why.
+When `ok` is false, `error_detail` says why. What CODE V says about the lens's
+glasses (discontinued, index data for another temperature) comes in
+`lens_notices` instead of `warnings`, once per lens and again when it is opened.
 
 Commands are CODE V command-line syntax; separate several with `;`. Values are
 read with database items in parentheses, e.g. `(EFL)`, `(THI S2)`, `(GLA S1)`.
@@ -119,13 +121,16 @@ def _envelope(result: Any, notices: dict[str, Any] | None = None) -> Any:
     old key is kept. Existing values are never changed. For `plot`, which
     returns a list of content items, the JSON summary (first item) is completed.
 
-    ``notices`` are those the tool's engine calls carried (`session_notice` and
-    the like); a tool that builds its result from several calls would drop them.
+    ``notices`` are those the tool's engine calls carried (`session_notice`,
+    `lens_notices` and the like); a tool that builds its result from several
+    calls would drop them.
     """
     target = result[0] if isinstance(result, list) and result and isinstance(result[0], dict) else result
     if isinstance(target, dict):
         for key, value in (notices or {}).items():
             target.setdefault(key, value)
+        if "lens_notices" in (notices or {}):
+            target["lens_notices"] = notices["lens_notices"]  # of all the calls, not only the one returned
         target.setdefault("ok", True)
         target.setdefault("errors", [])
         target.setdefault("warnings", [])
@@ -367,6 +372,7 @@ def get_surface_table() -> dict[str, Any]:
 
     Surface 0 is the object and the last row is the image. A radius of 1e18
     means flat, a thickness of 1e10 means infinite, and an empty glass is air.
+    Catalog glasses are given as NAME_CATALOG, which `set_surface` accepts.
     Semi-diameters come from a ray trace: where it fails (a ray missing a
     surface, total internal reflection) that value is null and
     `semi_diameter_unavailable` says why; the rest of the table is unaffected.
@@ -380,20 +386,22 @@ def get_surface_table() -> dict[str, Any]:
     for s, name in enumerate(names):
         exprs[f"{s}.radius"] = f"(RDY {name})"
         exprs[f"{s}.thickness"] = f"(THI {name})"
-        exprs[f"{s}.glass"] = f"(GLA {name})"
     result = engine.evaluate_many(exprs)
     values = result.pop("values", {})
 
-    def semi_diameters(ops: Any) -> dict:
+    def glasses_and_semi_diameters(ops: Any) -> dict:
+        glasses = [edits.glass_name(ops, name) for name in names]
         sds, problems = {}, {}
         for s, name in enumerate(names):
             value, errors, _ = ops.soft(lambda name=name: ops.eva(f"(SD {name})"))
             sds[s] = value if not errors else None
             if errors:
                 problems[s] = errors[0].split(": ", 1)[-1]
-        return {"sds": sds, "problems": problems}
+        return {"glasses": glasses, "sds": sds, "problems": problems}
 
-    sd = engine.with_ops(semi_diameters)
+    sd = engine.with_ops(glasses_and_semi_diameters)
+    if "glasses" not in sd:
+        return {**sd, "error_detail": sd.get("error_detail") or f"Could not read the glasses: {sd.get('exception')}"}
     rows = []
     for s in range(n):
         rows.append(
@@ -402,8 +410,8 @@ def get_surface_table() -> dict[str, Any]:
                 "is_stop": s == counts["stop_surface"],
                 "radius": values.get(f"{s}.radius"),
                 "thickness": values.get(f"{s}.thickness"),
-                "glass": values.get(f"{s}.glass"),
-                "semi_diameter": sd.get("sds", {}).get(s),
+                "glass": sd["glasses"][s],
+                "semi_diameter": sd["sds"][s],
             }
         )
     result["surfaces"] = rows

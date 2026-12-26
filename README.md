@@ -226,6 +226,9 @@ against this:
   thickness quietly deletes the image solve.
 - Variable codes are read from the lens listing (`LIS`), because the
   `(VAR Ik)` database items go stale after a variable is frozen or coupled.
+- Glasses are read back as `NAME_CATALOG` (`HF1_CDGM`), because the same name
+  can be in several catalogs. Glasses in no catalog, such as model glasses and
+  private glasses defined in the lens, keep the name CODE V gives.
 - Making a glass variable replaces it with a fictitious glass model, and the
   tool says so.
 - Vignetting factors are stored per field number and do not follow a change of
@@ -276,6 +279,7 @@ the first content item.
 | `ok` | `true` if the call did what was asked |
 | `errors` | Error messages CODE V raised during the call (empty for tools that do not use CODE V) |
 | `warnings` | Warning messages CODE V raised, or setting problems for `session_status` |
+| `lens_notices` | Present when there are any: what CODE V says about the lens's glasses each time it loads the lens (discontinued, availability to be checked, index data for another temperature). Given once per lens, and again by `open_lens` and `run_command` |
 | `error_detail` | Present when `ok` is `false`: what went wrong, in one message |
 
 `ok` can be `true` with warnings, since CODE V often accepts a command and only
