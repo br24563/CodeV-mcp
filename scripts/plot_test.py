@@ -55,7 +55,10 @@ def main() -> int:
         check("mtf with settings", r["ok"] and r["images"], summary(r))
 
         r = plots.render(eng, "spot", "NOTACOMMAND", 800)
-        check("bad settings reported as failure", not r["ok"] and r["errors"], summary(r))
+        check("text that is no sub-command refused", not r["ok"] and "Plot settings" in r.get("error_detail", ""), summary(r))
+        # Passes the text check, so the plot starts and CODE V itself rejects the sub-command.
+        r = plots.render(eng, "spot", "NOTAC", 800)
+        check("sub-command CODE V rejects reported as failure", not r["ok"] and r.get("errors"), summary(r))
         r = plots.render(eng, "layout", None, 800)
         check("graphics reset after a failed plot", r["ok"] and r["images"], summary(r))
 
