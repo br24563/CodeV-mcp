@@ -57,6 +57,26 @@ def test_glass_without_a_catalogue_keeps_its_name(eng, asked, reads):
     assert _glasses()[1] == reads
 
 
+@pytest.mark.parametrize("asked, reads", [
+    ("517.642", "517000.642000"), ("517.0642", "517000.064200"), ("517123.4", "517123.400000"),
+    ("517000.642000", "517000.642000"), ("1.51680:64.170", "1.5168:64.17"), ("2.1:30.0", "2.1:30."),
+])
+def test_a_fictitious_glass_is_the_same_glass_with_its_digits_padded(eng, asked, reads):
+    r = server.set_surface(1, glass=asked)
+    assert r["ok"] and r["after"]["glass"] == reads, r
+
+
+@pytest.mark.parametrize("asked, reads", [
+    ("017.642", "170000.642000"),  # CODE V drops the leading zero: an index of 1.17, not 1.017
+    ("517.642", "517000.640000"), ("517.642", "517642"), ("517642", "517000.642000"),
+    ("1.5168:64.17", "1.5168:64.2"), ("1.517:64.2", "517000.642000"),
+])
+def test_another_glass_than_the_code_asked_for_is_still_a_failure(eng, asked, reads):
+    eng.fake._enter_glass = lambda surface, text: surface.update(gla=reads, cat="") or "Command End:"
+    r = server.set_surface(1, glass=asked)
+    assert not r["ok"] and reads in r["error_detail"], r
+
+
 def test_snapshots_saved_before_catalogues_were_read_still_verify(eng):
     """Their fingerprints hold the bare name, so the fingerprint must keep it."""
     assert eng.with_ops(snapshots.fingerprint)["surfaces"][1][2] == "NBK7"

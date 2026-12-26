@@ -61,9 +61,13 @@ def main() -> int:
         check("unknown glass refused", not r["ok"] and r["failed_field"] == "glass", r)
         check("glass unchanged after refusal", r["after"]["glass"] == "NBK7_SCHOTT", r)
         for asked, reads in (("HF1_NHG", "HF1_NHG"), ("HF1_CDGM", "HF1_CDGM"), ("517642", "517642_SCHOTT"),
-                             ("1.5168:64.17", "1.5168:64.17")):
+                             ("1.5168:64.17", "1.5168:64.17"), ("1.51680:64.170", "1.5168:64.17"),
+                             ("517.642", "517000.642000"), ("855.236", "855000.236000")):
             r = edits.set_surface(eng, 1, None, None, asked, None, False)
             check(f"glass {asked} reads back as {reads}", r["ok"] and r["after"]["glass"] == reads, r)
+        r = edits.set_surface(eng, 1, None, None, "017.642", None, False)
+        check("a code whose leading zero CODE V drops is refused", not r["ok"] and r["failed_field"] == "glass"
+              and r["after"]["glass"] == "170000.642000", r)
         r = edits.set_surface(eng, 1, None, None, "HF1", None, False)
         check("a bare name in two catalogs says which was used", r["ok"] and
               r["after"]["glass"] in ("HF1_NHG", "HF1_CDGM"), r)

@@ -104,11 +104,29 @@ def _surface_state(ops: Ops, s: int) -> dict:
     }
 
 
+def _fictitious_glass(name: str) -> tuple | None:
+    """What a fictitious glass code stands for, so that two spellings of it compare equal; None for other names.
+
+    CODE V reads ``517.642`` as index 1.517 and V-number 64.2 and gives it back
+    with six digits on each side, ``517000.642000``. ``1.5168:64.170`` comes
+    back without its trailing zeros. Leading zeros count: CODE V drops the one
+    of ``017.642``, which makes it another glass.
+    """
+    if m := re.fullmatch(r"(\d{1,6})\.(\d{1,6})", name):
+        return tuple(f"{digits:0<6}" for digits in m.groups())
+    number = r"([+-]?(?:\d+\.?\d*|\.\d+))"
+    if m := re.fullmatch(f"{number}:{number}", name):
+        return tuple(float(value) for value in m.groups())
+    return None
+
+
 def _glass_matches(requested: str, readback: str) -> bool:
-    """Whether ``glass_name`` gave the glass asked for, by NAME or NAME_CATALOG."""
+    """Whether ``glass_name`` gave the glass asked for, by NAME, NAME_CATALOG or glass code."""
     req, got = requested.strip().strip("'\"").upper(), readback.strip().strip("'").upper()
     if req in ("AIR", ""):
         return got in ("AIR", "")
+    if code := _fictitious_glass(req):
+        return code == _fictitious_glass(got)
     # Without a catalog in the read-back, there is only the name to compare.
     return req in (got, got.rpartition("_")[0]) or req.startswith(got + "_")
 

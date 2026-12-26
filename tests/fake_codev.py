@@ -346,7 +346,12 @@ class FakeCodeV:
         name, _, cat = text.partition("_")
         name = name.strip("'")
         known = self.catalogs.get(name, [])
-        if name == "AIR" or ":" in name:
+        if m := re.fullmatch(r"0*(\d{1,6})\.(\d{1,6})", text):
+            # A fictitious glass: read back padded to six digits, and a leading zero is lost.
+            surface.update(gla=f"{m.group(1):0<6}.{m.group(2):0<6}", cat="")
+        elif m := re.fullmatch(r"(\d+\.\d*?)0*:(\d+\.\d*?)0*", text):
+            surface.update(gla=f"{m.group(1)}:{m.group(2)}", cat="")
+        elif name == "AIR" or ":" in name:
             surface.update(gla="" if name == "AIR" else name, cat="")
         elif text.startswith("'"):
             surface.update(gla=f"'{name}'", cat="PRIVATE")  # defined in the lens itself; read back in quotes
