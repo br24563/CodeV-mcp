@@ -50,6 +50,8 @@ class FakeCodeV:
         self.values: dict[str, Any] = {}  # extra database items, keyed by upper-case expression
         self.async_text: str | None = None  # listing an AsyncCommand produces
         self._held: list[str] = []  # warnings CODE V hands over only on the next request
+        self.psf_edge: dict[int, float] = {}  # field number: per cent at the PSF grid's edge, which PSF_1FLD warns about
+        self.psf_calls = 0
         self.on_async = None  # optional callable(text), e.g. to write files a macro would
         self.on_read = None  # optional callable(), run by each IsExecutingCommand read
         # object, two surfaces of one element, image
@@ -256,9 +258,15 @@ class FakeCodeV:
         return {"Result": 0.0, "Output": [0.5, 0.0, 0.0, 0.9]}.__getitem__
 
     def RMS_1FLD(self, *args: Any) -> Any:  # noqa: N802
+        self._release_held()
         return {"Result": 0.0, "Output": [0.1, 0.0, 0.0, 0.0, 0.67, 546.1]}.__getitem__
 
     def PSF_1FLD(self, *args: Any) -> Any:  # noqa: N802
+        self._release_held()
+        self.psf_calls += 1
+        if args[1] in self.psf_edge:  # like CODE V, handed over only on the next request
+            self._held.append(f"Warning: energy levels as great as {self.psf_edge[args[1]]:5.1f}% at the edge of the\r\n"
+                              f"         PSF grid for field {args[1]}")
         return {"Result": 0.0, "Output": [0.0] * 7 + [0.6]}.__getitem__
 
     # -- commands -----------------------------------------------------------

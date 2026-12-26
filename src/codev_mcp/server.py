@@ -620,7 +620,11 @@ def get_wavefront_error(
     Two Strehl values: `strehl_marechal` comes from the RMS error and is null
     above 0.15 waves, where that approximation fails; `strehl_psf` is measured
     from the PSF, is valid at any aberration level, and is given at nominal
-    focus only.
+    focus only. Do not rely on it where `strehl_psf_reliable` is false: the
+    PSF overfills its grid there.
+
+    `wavelength_nm` is the wavelength that waves are counted in. For a
+    polychromatic result it is an effective one, explained in `note`.
     """
     return analyses.wavefront_error(engine, zoom, wavelength, nrd, best_focus, fields)
 

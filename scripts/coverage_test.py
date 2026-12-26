@@ -10,6 +10,7 @@ anything unexpected. Takes a CODE V licence seat for a few minutes.
 """
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -92,6 +93,13 @@ def check_lens(name: str, full: bool = True) -> dict:
            json.dumps([(row.get("rms_waves") and round(row["rms_waves"], 3), v and round(v, 3), row.get("error"))
                        for row, v in zip(w.get("results", []), st)])[:160] + " " + json.dumps(w.get("exception", ""))[:100]
            + " " + "; ".join(w.get("errors", []))[:120])
+    # Flagged fields are the ones CODE V's grid warnings name, and never those of a well-corrected lens.
+    grid = [" ".join(x.split()) for x in w.get("warnings", []) if "PSF grid" in " ".join(x.split())]
+    named = {int(m.group(1)) for x in grid if (m := re.search(r"for field (\d+)", x))}
+    flagged = {row["field"] for row in w.get("results", []) if row.get("strehl_psf_reliable") is False}
+    good = {row["field"] for row, v in zip(w.get("results", []), st) if v is not None and v >= 0.25}
+    record("psf_grid_flag", flagged == named and not flagged & good,
+           f"flagged {sorted(flagged)}, CODE V named {sorted(named)}, Strehl 0.25 or more {sorted(good)}")
 
     m = server.get_mtf([10.0])
     mods = [row.get(az, {}).get("modulation") for row in m.get("results", []) for az in ("azimuth_0", "azimuth_90")]
