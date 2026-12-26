@@ -1081,6 +1081,11 @@ def monte_carlo(
     `percent`, default 80). With `threshold`, reports the fraction of builds
     that meet it per field and on all fields at once (yield).
 
+    TOLMONTE refocuses with AUT's default error function (transverse ray
+    aberrations), not on `metric`, and does so for the nominal too. So each
+    field gives `nominal`, after that refocus, and `session_nominal`, the lens
+    as it is, which is TOR's nominal; compare the two before comparing with TOR.
+
     Runs on a copy; the session's lens is put back afterwards. Takes roughly
     0.5 s per trial for a triplet. If it is still running after `wait_s`, call
     `get_monte_carlo_result`.

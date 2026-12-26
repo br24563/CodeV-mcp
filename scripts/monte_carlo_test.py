@@ -32,6 +32,11 @@ def lens_state() -> list:
     return [(r["radius"], r["thickness"], r["glass"]) for r in server.get_surface_table()["surfaces"]]
 
 
+def nominals(report: dict) -> tuple[list, list]:
+    fields = report.get("fields", [])
+    return [f["nominal"] for f in fields], [f.get("session_nominal") for f in fields]
+
+
 def main() -> int:
     tmp = tempfile.mkdtemp(prefix="codev-montecarlo-")
     server.engine = CodeVEngine(start_dir=tmp, idle_seconds=None)
@@ -98,6 +103,20 @@ def main() -> int:
         e = server.monte_carlo(trials=5, metric="encircled_energy", percent=80)
         check("encircled energy metric", e["ok"] and e["fields"][0]["nominal"] > 0, e)
 
+        # Without compensators TOLMONTE does not refocus, so its nominal is the session's lens.
+        plain = [m] + [server.monte_carlo(trials=2, metric=k, compensators=[])
+                       for k in ("spot", "strehl", "encircled_energy")]
+        check("session_nominal is TOLMONTE's nominal when nothing refocuses, on every metric",
+              all(x["ok"] and nominals(x)[0] == nominals(x)[1] for x in plain), [nominals(x) for x in plain])
+        refocused = server.monte_carlo(trials=2, metric="mtf", frequency=30)
+        after_aut, own = nominals(refocused)
+        tor = [x["nominal"] for x in server.tolerance_analysis(criterion="mtf", frequency=30, top=1)["fields"]]
+        tool = [x["azimuth_90"]["modulation"] for x in server.get_mtf(frequencies=[30])["results"]]
+        print(f"     MTF at 30: after AUT's refocus {after_aut}; session {own}; TOR {tor}; get_mtf {tool}")
+        check("with the default focus, session_nominal still matches TOR and get_mtf",
+              refocused["ok"] and all(abs(a - b) < 0.01 and abs(a - c) < 0.01 for a, b, c in zip(own, tor, tool)), refocused)
+        check("... and nominal, after the refocus, does not", max(abs(a - b) for a, b in zip(after_aut, own)) > 0.02)
+
         d = server.delete_tolerances(tolerances=[server.ToleranceRef(type="DLT", surface=2)],
                                      compensators=[server.ToleranceRef(surface=7)])
         check("delete one tolerance and the compensator", d["ok"] and d["compensator_count"] == 0
@@ -152,6 +171,9 @@ def main() -> int:
         zm = server.monte_carlo(trials=4)
         zooms = sorted({x["zoom"] for x in zm.get("fields", [])})
         check("zoom lens Monte Carlo covers every zoom position", zm["ok"] and zooms == [1, 2, 3], zm)
+        zp = server.monte_carlo(trials=2, compensators=[])
+        check("zoom lens: session_nominal agrees at every zoom position", zp["ok"] and nominals(zp)[0] == nominals(zp)[1],
+              nominals(zp))
     finally:
         server.engine.shutdown()
         server.engine.stop()

@@ -54,6 +54,10 @@ class FakeCodeV:
         self.psf_calls = 0
         self.on_async = None  # optional callable(text), e.g. to write files a macro would
         self.on_read = None  # optional callable(), run by each IsExecutingCommand read
+        self.metric: dict[tuple[int, int], float] = {}  # (zoom, field): what a TOLMONTE metric macro finds
+        self.metric_warning: str | None = None  # what that macro warns, handed over on the next request
+        self.metric_error = 0.0  # the error flag it sets
+        self._macro: dict[str, float] = {}  # Macro-PLUS globals, by upper-case name
         # object, two surfaces of one element, image
         self.surfaces = [
             {"rdy": FLAT, "thi": 1e10, "gla": "", "cir": None},
@@ -217,6 +221,9 @@ class FakeCodeV:
         if e in self.values:
             self._last = self.values[e]
             return self._last
+        if e in self._macro:
+            self._last = self._macro[e]
+            return self._last
         if e == "(CVV)":
             if self._licence_error:
                 self._events.OnLicenseError("Cannot connect to license server")
@@ -312,6 +319,17 @@ class FakeCodeV:
         if up.startswith("RES "):
             for text in self.lens_warnings:
                 self._events.OnCodeVWarning(text)
+            return "Command End:\r\n"
+        if up.startswith("GBL "):
+            return "Command End:\r\n"
+        if m := re.fullmatch(r"(\^\w+(?:\(\d+\))?) == (.+)", up):
+            self._macro[m.group(1)] = 0.0 if m.group(2) == "0" else 1.0
+            return "Command End:\r\n"
+        if up.startswith("IN CV_MACRO:TOL") and self.metric:
+            self._macro.update({f"^IMAGQUAL({z},{f})": v for (z, f), v in self.metric.items()})
+            self._macro["^ERROR"] = self.metric_error
+            if self.metric_warning:
+                self._held.append(self.metric_warning)
             return "Command End:\r\n"
         if self._system_command(up):
             return "Command End:\r\n"

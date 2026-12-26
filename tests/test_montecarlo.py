@@ -262,3 +262,53 @@ def test_a_run_stopped_before_its_first_trial_says_so(make_engine):
     assert rep["ok"] is False and "first trial" in rep["error_detail"]
     assert "before-monte-carlo" in fake.commands[-1] and "put back" in rep["note"]
     assert not list(montecarlo._folder(eng).iterdir())
+
+
+def _with_metric(factory, zooms=1.0):
+    fake = _ready(factory)
+    fake.values["(ZOOMCOUNT)"] = zooms
+    fake.values["(POS Z1)"] = 1.0
+    fake.metric = {(1, 1): 0.0085748512, (1, 2): 0.046, (1, 3): 0.04}
+    return fake
+
+
+def test_the_sessions_nominal_is_beside_the_refocused_one(make_engine):
+    # TOLMONTE refocuses the nominal with AUT, so it is not the session's lens (#30).
+    eng, factory = make_engine()
+    eng.start()
+    fake = _with_metric(factory)
+    fake.metric_warning = "Warning: energy at the edge of the grid"
+    rep = _start(eng, None)
+    assert rep["ok"], rep
+    assert [(f["nominal"], f["session_nominal"]) for f in rep["fields"]] == [(0.01, 0.00857485), (0.05, 0.046)]
+    # Evaluated with TOLMONTE's own macro, on the lens before anything in it is changed.
+    assert fake.commands.index("in cv_macro:tolspot") < fake.commands.index(montecarlo.FREEZE)
+    assert "session_nominal" in rep["note"] and "error function" in rep["note"] and "TOR" in rep["note"]
+    assert "slightly" not in rep["note"]
+    assert not any("edge of the grid" in w for w in rep["warnings"])
+
+
+def test_a_session_nominal_that_cannot_be_evaluated_does_not_stop_the_run(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _with_metric(factory)
+    fake.metric_error = 1.0
+    rep = _start(eng, None)
+    assert rep["ok"], rep
+    assert not any("session_nominal" in f for f in rep["fields"]) and "session_nominal_note" in rep
+    assert rep["errors"] == []
+
+
+def test_the_note_does_not_claim_a_refocus_without_compensators(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _with_metric(factory)
+    fake.async_text = "Warning:  No AUTO variables defined for compensation\n" + LISTING.split("NOMINAL VALUE OF")[1]
+    rep = _start(eng, [])
+    assert rep["ok"] and rep["compensators"] == []
+    assert "refocuses" not in rep["note"] and "same as session_nominal" in rep["note"]
+
+
+def test_the_metric_macro_takes_the_runs_own_settings():
+    assert montecarlo.metric_call("mtf", 30, "rad", None) == ("tolmtf", " 30 0 64")
+    assert montecarlo.metric_call("strehl", None, "tan", None) == ("tolstrehl", "")
