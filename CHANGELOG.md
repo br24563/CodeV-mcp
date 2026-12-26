@@ -76,6 +76,13 @@ described in the README's Support section.
 - `set_fields` warns when recomputing the vignetting enlarges beams to fill
   apertures larger than the EPD, FNO or NA beam. The factors are kept, as
   before; `vignetting='clear'` avoids them (#18).
+- `get_wavefront_error` marks each field's `strehl_psf` with
+  `strehl_psf_reliable`. It is false where CODE V warns that the PSF overfills
+  its grid, and `strehl_psf_note` gives the level at the edge. Such values can
+  be several times too high (#35).
+- The note of a polychromatic `get_wavefront_error` explains `wavelength_nm`:
+  waves are counted at an effective wavelength, weighted as the PSF peak is,
+  not at the reference wavelength (#37).
 
 ## [0.4.0] - 2026-12-16
 

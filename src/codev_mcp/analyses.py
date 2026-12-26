@@ -105,11 +105,19 @@ def wavefront_error(
                     row["strehl_psf"] = None
                     row["strehl_psf_note"] = "PSF not supported by CODE V for afocal systems"
                 elif not best_focus:
-                    value, errors, _ = ops.soft(lambda: _psf_strehl(cv, zoom, f, wavelength))
+                    value, errors, warnings = ops.soft(lambda: _psf_strehl(cv, zoom, f, wavelength))
+                    edge = _psf_edge_level(warnings + ops.held_warnings())
                     row["strehl_psf"] = value
                     if value is None:
                         row["strehl_psf_note"] = "PSF not available" + (f": {errors[0]}" if errors else "")
+                    else:
+                        row["strehl_psf_reliable"] = edge is None
+                        if edge is not None:
+                            row["strehl_psf_note"] = (
+                                f"The PSF overfills its grid: levels up to {edge}% at the edge. strehl_psf may be "
+                                "wrong, usually too high, and the more so the higher that level.")
             rows.append(row)
+        polychromatic = wavelength == 0 and int(cv.WavelengthCount) > 1
         return _finish(
             rows,
             zoom=zoom,
@@ -118,8 +126,9 @@ def wavefront_error(
             note="Tilt removed. focus_shift is 0 at nominal focus. strehl_marechal is "
             f"exp(-(2 pi W)^2), given only up to {MARECHAL_LIMIT} waves RMS, where that "
             "approximation holds. strehl_psf is the peak of the computed PSF relative to "
-            "a perfect lens, valid at any aberration level; it is computed at nominal "
-            "focus only.",
+            "a perfect lens, valid at any aberration level as long as the PSF fits its grid "
+            "(strehl_psf_reliable); it is computed at nominal focus only."
+            + (POLYCHROMATIC_NOTE if polychromatic else ""),
         )
 
     return engine.with_ops(fn)
@@ -127,8 +136,31 @@ def wavefront_error(
 
 MARECHAL_LIMIT = 0.15  # waves RMS; Strehl about 0.4
 
+# Found by measurement: the formula gives CODE V's wavelength on 158 of its 159
+# focal sample lenses (the other zooms its weights, which was not checked), and
+# weighting each wavelength's variance by w/L^2 gives its RMS to 7 digits.
+POLYCHROMATIC_NOTE = (
+    " Polychromatic waves are counted at wavelength_nm, which is an effective wavelength, not the reference "
+    "wavelength: sqrt(sum(w/L^2) / sum(w/L^4)) over the lens's wavelengths L and weights w. CODE V averages the "
+    "squared error in waves with weights w/L^2, each wavelength's share of the PSF peak, and this is the wavelength "
+    "at which one path error gives that same average. To count in waves of one wavelength, pass its number."
+)
 
 ANGLE_UNITS = {"RAD": "radian", "MR": "milliradian", "DEG": "degree", "MIN": "arcminute", "SEC": "arcsecond"}
+
+
+def _psf_edge_level(warnings: list[str]) -> str | None:
+    """The level at the edge of the PSF grid, in per cent, if CODE V warned about it.
+
+    CODE V's own warning decides, without a limit of ours: on its sample lenses
+    the Strehl was off by up to 10% with 1% at the edge, 60% with 5-8%, and by
+    factors of up to 20 above 30%.
+    """
+    for text in warnings:
+        if "edge of the PSF grid" in " ".join(text.split()):
+            m = re.search(r"as great as\s+([\d.]+)\s*%", text)
+            return m.group(1) if m else "?"
+    return None
 
 
 def _psf_strehl(cv: Any, zoom: int, field: int, wavelength: int) -> float | None:

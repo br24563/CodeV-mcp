@@ -1048,6 +1048,17 @@ class Ops:
         errors, warnings = self._log.take_since(e0, w0)
         return result, errors, warnings
 
+    def held_warnings(self) -> list[str]:
+        """Warnings CODE V still held back from the step that just ran.
+
+        It hands over a step's last event only on the next request, so without
+        this the next step would seem to have caused it. They stay in the
+        call's envelope.
+        """
+        w0 = len(self._log.warnings)
+        self.cv.EvaluateExpression("(NUM S)")
+        return self._log.warnings[w0:]
+
     def warn(self, text: str) -> None:
         """Add a warning of our own to the call's envelope, beside CODE V's."""
         self._log.add("warnings", text)

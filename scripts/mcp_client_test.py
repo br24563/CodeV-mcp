@@ -66,6 +66,9 @@ async def main() -> int:
             ok &= wfe["results"][0]["strehl_marechal"] is not None
             ok &= all(r["strehl_marechal"] is None for r in wfe["results"][1:])
             ok &= abs(wfe["results"][0]["strehl_psf"] - wfe["results"][0]["strehl_marechal"]) < 0.05
+            # The PSFs of fields 2 and 3 slightly overfill the grid, and CODE V says so.
+            ok &= [r["strehl_psf_reliable"] for r in wfe["results"]] == [True, False, False]
+            ok &= "not the reference wavelength" in wfe["note"]
             best = await call("get_wavefront_error", best_focus=True, fields=[1])
             ok &= best["ok"] and best["results"][0]["rms_waves"] <= wfe["results"][0]["rms_waves"]
             fa = await call("get_field_aberrations")
