@@ -83,6 +83,16 @@ described in the README's Support section.
 - The note of a polychromatic `get_wavefront_error` explains `wavelength_nm`:
   waves are counted at an effective wavelength, weighted as the PSF peak is,
   not at the reference wavelength (#37).
+- `get_surface_table`, `set_surface`, `insert_surface` and `delete_surface`
+  give glasses with their catalog, `NBK7_SCHOTT` instead of `NBK7`, as the same
+  name can be in several. `set_surface` checks the catalog too, and no longer
+  reports a private glass (`'NAME'`) as failed (#32).
+- What CODE V says about a lens's glasses each time it loads the lens
+  (discontinued, availability to be checked, index data for another
+  temperature) is reported once per lens in a new `lens_notices` field, not in
+  `warnings`. It came back on every `restore_snapshot`, inverse
+  `tolerance_analysis` and `monte_carlo`, and buried real warnings.
+  `open_lens` and `run_command` always report it (#34).
 
 ## [0.4.0] - 2026-12-16
 

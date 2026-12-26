@@ -84,7 +84,7 @@ change before opening a pull request, and say which you ran. All but
 | `idle_test` | The idle timeout with a 4-second limit: release, restore with edits and variables intact, no release during a long command |
 | `snapshot_test` | Saves, wrecks and restores a lens; a restore that does not match its fingerprint is reported |
 | `plot_test` | Every plot kind, from a deliberately long folder path |
-| `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems. `--sweep` runs the read-only tools on every sample lens |
+| `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names and lens notices. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
 | `sysdata_test` | Fields, wavelengths and the aperture on an infinite-object and a finite-object lens, including the refusals and the warnings for apertures that override the aperture setting |
 | `tolerance_test` | `tolerance_analysis` on the Cooke triplet (RMS and MTF), a zoom lens and a decentered mirror system: each field's value with tolerances equals nominal plus probable change, repeated runs agree, no tolerances are left behind |

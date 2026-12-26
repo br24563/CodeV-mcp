@@ -57,10 +57,15 @@ class FakeCodeV:
         # object, two surfaces of one element, image
         self.surfaces = [
             {"rdy": FLAT, "thi": 1e10, "gla": "", "cir": None},
-            {"rdy": 20.0, "thi": 2.0, "gla": "NBK7", "cir": 7.0},
+            {"rdy": 20.0, "thi": 2.0, "gla": "NBK7", "cat": "SCHOTT", "cir": 7.0},
             {"rdy": -20.0, "thi": 48.0, "gla": "", "cir": None},
             {"rdy": FLAT, "thi": 0.0, "gla": "", "cir": None},
         ]
+        # Glass name -> catalogs holding it; like CODE V, a bare name means the first.
+        self.catalogs = {"NBK7": ["SCHOTT"], "HF1": ["CDGM", "NHG"], "OLD1": ["SCHOTT"], "517642": ["SCHOTT"]}
+        self.glass_warnings: dict[str, str] = {}  # glass name -> what CODE V says whenever it is entered
+        self.lens_warnings: list[str] = []  # what CODE V says each time the lens is restored
+        self.title = "Fake test lens"
         self.stop = 1
         # System data. Vignetting is kept per field number and, as in CODE V,
         # does not follow a change of fields.
@@ -231,12 +236,16 @@ class FakeCodeV:
                     self._events.OnCodeVWarning("Warning: Aperture has not been defined")
                     return 0.0
                 value = s[key]
+        elif m := re.fullmatch(r"\(GLA CAT (S\w+)\)", e):
+            value = self.surfaces[self._surface(m.group(1))].get("cat", "")
+        elif re.fullmatch(r"\(TYP SOL (THI|CUY) S\w+\)", e):
+            value = ""
         elif e.startswith("RMSSPOT("):
             value = 0.01
         elif e == "(EFL)":
             value = 50.0
         elif e == "(TIT)":
-            value = "Fake test lens"
+            value = self.title
         elif e == "(AFC)":
             value = 0.0
         elif e == "(CA)":
@@ -292,6 +301,8 @@ class FakeCodeV:
         if m := re.fullmatch(r"THI (S\w+) (-?[\d.]+(?:E-?\d+)?)", up):
             self.surfaces[self._surface(m.group(1))]["thi"] = float(m.group(2))
             return "Command End:\r\n"
+        if m := re.fullmatch(r"GLA (S\w+) (\S+)", up):
+            return self._enter_glass(self.surfaces[self._surface(m.group(1))], m.group(2))
         if up.startswith("SAV "):
             # Write the file, as CODE V does, so snapshot code can see it.
             path = text.strip()[4:].strip().strip('"')
@@ -299,6 +310,8 @@ class FakeCodeV:
                 fh.write(b"fake lens")
             return "Command End:\r\n"
         if up.startswith("RES "):
+            for text in self.lens_warnings:
+                self._events.OnCodeVWarning(text)
             return "Command End:\r\n"
         if self._system_command(up):
             return "Command End:\r\n"
@@ -310,6 +323,22 @@ class FakeCodeV:
             return "Command End:\r\n"
         self._events.OnCodeVError("Error: Invalid command")
         return "Error: Invalid command\r\nCommand End:\r\n"
+
+    def _enter_glass(self, surface: dict, text: str) -> str:
+        name, _, cat = text.partition("_")
+        name = name.strip("'")
+        known = self.catalogs.get(name, [])
+        if name == "AIR" or ":" in name:
+            surface.update(gla="" if name == "AIR" else name, cat="")
+        elif text.startswith("'"):
+            surface.update(gla=f"'{name}'", cat="PRIVATE")  # defined in the lens itself; read back in quotes
+        elif known and (not cat or cat in known):
+            surface.update(gla=name, cat=cat or known[0])
+            if name in self.glass_warnings:
+                self._events.OnCodeVWarning(self.glass_warnings[name])
+        else:
+            self._events.OnCodeVError(f"Error: {name} is not in the {cat} catalog")
+        return "Command End:\r\n"
 
     def AsyncCommand(self, text: str) -> None:  # noqa: N802
         self.commands.append(text)

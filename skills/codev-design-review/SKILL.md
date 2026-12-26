@@ -18,6 +18,6 @@ A review ends in a short written verdict: what the lens is, how well it performs
 
 ## Reference
 
-- Every tool returns `ok`, `errors` and `warnings`. A warning about a discontinued glass or an undefined aperture belongs in the review.
+- Every tool returns `ok`, `errors` and `warnings`. A warning about an undefined aperture belongs in the review, and so does a discontinued glass, which `open_lens` reports in `lens_notices` (other tools mention it once per lens).
 - Surface 0 is the object, the last surface the image. Negative focus values in `get_field_aberrations` lie in front of the image surface; read its `sign_convention`.
 - A review changes nothing. If the user wants changes afterwards, `save_snapshot` first.

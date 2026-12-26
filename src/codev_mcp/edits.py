@@ -76,13 +76,26 @@ def _clear_aperture(ops: Ops, n: str) -> float | None:
     return None if undefined else value
 
 
+def glass_name(ops: Ops, n: str) -> str:
+    """The glass after a surface as set_surface accepts it: NAME_CATALOG, since a name can be in several catalogs.
+
+    Air, glass codes in no catalog, model glasses and private glasses (defined
+    in the lens itself) have the name CODE V gives alone.
+    """
+    name = str(ops.eva(f"(GLA {n})"))
+    if name in ("", "AIR"):
+        return name
+    catalog, _, _ = ops.soft(lambda: str(ops.eva(f"(GLA CAT {n})")))
+    return f"{name}_{catalog}" if catalog and catalog != "PRIVATE" else name
+
+
 def _surface_state(ops: Ops, s: int) -> dict:
     n = _name(ops, s)
     return {
         "surface": s,
         "radius": ops.eva(f"(RDY {n})"),
         "thickness": ops.eva(f"(THI {n})"),
-        "glass": ops.eva(f"(GLA {n})"),
+        "glass": glass_name(ops, n),
         "clear_aperture": _clear_aperture(ops, n),
         # No semi-diameter here: SD needs a ray trace, which fails (with
         # errors) on intermediate lenses an edit can produce.
@@ -91,12 +104,13 @@ def _surface_state(ops: Ops, s: int) -> dict:
     }
 
 
-def _glass_matches(requested: str, readback: Any) -> bool:
-    req, got = requested.strip().strip("'\"").upper(), str(readback).strip().upper()
+def _glass_matches(requested: str, readback: str) -> bool:
+    """Whether ``glass_name`` gave the glass asked for, by NAME or NAME_CATALOG."""
+    req, got = requested.strip().strip("'\"").upper(), readback.strip().strip("'").upper()
     if req in ("AIR", ""):
         return got in ("AIR", "")
-    # CODE V reads back NBK7 for NBK7_SCHOTT.
-    return got == req or req.startswith(got + "_")
+    # Without a catalog in the read-back, there is only the name to compare.
+    return req in (got, got.rpartition("_")[0]) or req.startswith(got + "_")
 
 
 # -- control codes from the lens listing ----------------------------------------
@@ -219,7 +233,7 @@ def set_surface(
         if glass is not None:
             name = glass.strip() or "AIR"
             r = ops.cmd(f"GLA {n} {name}")
-            got = ops.eva(f"(GLA {n})")
+            got = glass_name(ops, n)
             if r["errors"] or not _glass_matches(name, got):
                 return fail(
                     "glass",

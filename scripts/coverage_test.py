@@ -65,6 +65,7 @@ def check_lens(name: str, full: bool = True) -> dict:
     record("open", r["ok"], "; ".join(r.get("errors", []))[:120])
     if not r["ok"]:
         return results
+    opened = r
 
     s = server.get_system_summary()
     counts = s.get("counts", {})
@@ -75,6 +76,24 @@ def check_lens(name: str, full: bool = True) -> dict:
     table = t.get("surfaces", [])
     record("surface_table", t["ok"] and len(table) == counts.get("surfaces"),
            f"{len(table)} rows; " + json.dumps(t.get("failed", t.get("errors", [])))[:120])
+
+    # Every glass by the name CODE V lists it under (a private glass is listed in quotes).
+    listing = server.run_command("LIS")
+    named = {row["glass"] for row in table} - {"", "AIR"}
+    unlisted = [g for g in named if g not in listing.get("output", "")]
+    record("glass_names", not unlisted or listing.get("output_truncated", False), f"not in the listing: {unlisted}")
+
+    # Loading the lens again repeats what CODE V says about its glasses; that is reported on opening only.
+    label = f"cov-notices-{name}"
+    server.save_snapshot(label, None, True)
+    again = server.restore_snapshot(label)
+    server.delete_snapshot(label)
+    raw = server.run_command(f"res cv_lens:{name}")
+    said = [sorted(x.get("lens_notices", [])) for x in (opened, raw)]
+    glass_warnings = [w for x in (opened, again) for w in x["warnings"]
+                      if any(k in w for k in ("no longer available", "availability of Glass", "indices are measured"))]
+    record("lens_notices", said[0] == said[1] and "lens_notices" not in again and not glass_warnings,
+           f"opened {said[0]}, again {again.get('lens_notices')}, by command {said[1]}, in warnings {glass_warnings}"[:400])
 
     sp = server.get_rms_spot()
     vals = [row.get("rms_spot_diameter") for row in sp.get("results", [])]

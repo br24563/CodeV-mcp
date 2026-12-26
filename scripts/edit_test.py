@@ -56,10 +56,23 @@ def main() -> int:
         check("radius S1 restored", r["ok"] and abs(r["after"]["radius"] - 21.48138) < 1e-9, r)
 
         r = edits.set_surface(eng, 1, None, None, "NBK7_SCHOTT", None, False)
-        check("glass S1 -> NBK7_SCHOTT", r["ok"] and r["after"]["glass"] == "NBK7", r)
+        check("glass S1 -> NBK7_SCHOTT", r["ok"] and r["after"]["glass"] == "NBK7_SCHOTT", r)
         r = edits.set_surface(eng, 1, None, None, "NOTAGLASS", None, False)
         check("unknown glass refused", not r["ok"] and r["failed_field"] == "glass", r)
-        check("glass unchanged after refusal", r["after"]["glass"] == "NBK7", r)
+        check("glass unchanged after refusal", r["after"]["glass"] == "NBK7_SCHOTT", r)
+        for asked, reads in (("HF1_NHG", "HF1_NHG"), ("HF1_CDGM", "HF1_CDGM"), ("517642", "517642_SCHOTT"),
+                             ("1.5168:64.17", "1.5168:64.17")):
+            r = edits.set_surface(eng, 1, None, None, asked, None, False)
+            check(f"glass {asked} reads back as {reads}", r["ok"] and r["after"]["glass"] == reads, r)
+        r = edits.set_surface(eng, 1, None, None, "HF1", None, False)
+        check("a bare name in two catalogs says which was used", r["ok"] and
+              r["after"]["glass"] in ("HF1_NHG", "HF1_CDGM"), r)
+        r = edits.set_surface(eng, 1, None, None, "NBK7_OHARA", None, False)
+        check("a glass not in the catalog named is refused", not r["ok"] and r["failed_field"] == "glass", r)
+        eng.command("res cv_lens:duncan")
+        r = edits.set_surface(eng, 2, None, None, "'DUNCAN'", None, False)
+        check("private glass keeps its name", r["ok"] and r["after"]["glass"] == "'DUNCAN'", r)
+        eng.command("res cv_lens:cooke1")
 
         r = edits.set_surface(eng, 1, None, None, None, 7.5, False)
         check("clear aperture S1 -> 7.5", r["ok"] and r["after"]["clear_aperture"] == 7.5
