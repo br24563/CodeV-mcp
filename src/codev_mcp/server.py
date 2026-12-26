@@ -1080,7 +1080,8 @@ def monte_carlo(
 
     Each trial perturbs the lens by all its tolerances at once (add them with
     `set_tolerances` first), refocuses with `compensators` (default: the
-    back focus, the thickness before the image; [] for none) and evaluates
+    back focus, the thickness before the image; [] for none, though the lens's
+    solves, such as a paraxial image solve, still act) and evaluates
     `metric` per field: "spot" (RMS spot diameter), "mtf" (needs `frequency`
     in cycles/mm, `azimuth`), "strehl", or "encircled_energy" (diameter at
     `percent`, default 80). With `threshold`, reports the fraction of builds

@@ -100,6 +100,20 @@ def main() -> int:
         check("MTF metric without compensators", m["ok"] and m["larger_is_worse"] is False and m["compensators"] == []
               and m["fields"][0]["nominal"] > 0.5, m)
 
+        # cooke1 has a paraxial image solve, which moves the image in every trial.
+        check("... and the image solve that still refocuses is named", "PIM on S6 thickness" in m["compensators_note"]
+              and "No compensation" not in m["compensators_note"], m.get("compensators_note"))
+        solved = server.monte_carlo(trials=20, compensators=[])
+        server.save_snapshot("with-pim", None, True)
+        server.run_command("PIM No")
+        fixed = server.monte_carlo(trials=20, compensators=[])
+        server.restore_snapshot("with-pim")
+        spread = [x["fields"][0]["mean"] / x["fields"][0]["nominal"] for x in (solved, fixed)]
+        print(f"     on axis, mean spot over nominal: {spread[0]:.2f} with PIM, {spread[1]:.2f} at a fixed image distance")
+        check("without the solve the trials are out of focus, and only then it says No compensation", fixed["ok"]
+              and spread[1] > 1.5 * spread[0] and fixed["compensators_note"].startswith("No compensation"),
+              (spread, fixed.get("compensators_note")))
+
         e = server.monte_carlo(trials=5, metric="encircled_energy", percent=80)
         check("encircled energy metric", e["ok"] and e["fields"][0]["nominal"] > 0, e)
 

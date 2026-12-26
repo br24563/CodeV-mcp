@@ -19,7 +19,7 @@ The goal is a tolerance budget the user can hand to a manufacturer, with a predi
 ## Reference
 
 - `tolerance_analysis` leaves the lens's tolerances as they were in both modes; only `set_tolerances` and `delete_tolerances` change them.
-- TOR compensates with the lens's `CMP` compensators. `monte_carlo` compensates with its own `compensators` argument (default: the back focus) and ignores `CMP`.
+- TOR compensates with the lens's `CMP` compensators. `monte_carlo` compensates with its own `compensators` argument (default: the back focus) and ignores `CMP`. With `[]` the lens's solves still act: a paraxial image solve (`PIM`) refocuses every trial, and `compensators_note` says so.
 - `monte_carlo` refocuses the nominal as it does every trial, on AUT's default error function rather than the metric. In each field, `nominal` is the lens after that refocus and `fields[].session_nominal` the lens as it is, which is TOR's nominal. When they differ, say so, and compare Monte Carlo's spread with TOR's as changes from each one's own nominal.
 - Units differ by type; `list_tolerances` gives them per row. Surface tilts (`TRX`, `TRY`) are TIR in lens units, group tilts (`BTX`, `BTY`) radians, `DLF`/`CYD`/`CYN`/`IRR` fringes, `DLV` a fraction of the V-number. Group tolerances (`DSX`, `DSY`, `BTX`, `BTY`, `RLX`, `RLY`) need `end_surface`.
 - Qualifiers are part of a tolerance's identity: CODE V's default cemented rolls are `RLY Si..j R`. To change one, pass `qualifiers: "R"`; without it `set_tolerances` adds a second tolerance (its `notes` say so).
