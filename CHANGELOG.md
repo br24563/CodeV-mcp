@@ -93,6 +93,11 @@ described in the README's Support section.
   `warnings`. It came back on every `restore_snapshot`, inverse
   `tolerance_analysis` and `monte_carlo`, and buried real warnings.
   `open_lens` and `run_command` always report it (#34).
+- `monte_carlo` gives each field's `session_nominal`, the metric on the lens as
+  it is, beside `nominal`. CODE V's TOLMONTE refocuses the nominal before it
+  evaluates it, on AUT's default error function and not on the metric, so
+  `nominal` can be far from TOR's and the session's. The note now says so; it
+  said that they differ "slightly" (#30).
 
 ## [0.4.0] - 2026-12-16
 

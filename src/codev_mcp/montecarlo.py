@@ -7,6 +7,12 @@ prepared on a copy: every variable is frozen, the requested compensators are
 made variables, and that copy is saved. Afterwards the session is put back to
 the lens as it was.
 
+The nominal is TOLMONTE's own: the lens after TOLCOMP has refocused it, as it
+refocuses each trial. TOLCOMP is a plain AUT, so it minimizes AUT's default error
+function and not the metric, and the nominal can be far from the session's lens,
+which is what TOR starts from. The session's own value is therefore evaluated
+too, with the same metric macro, and reported beside it.
+
 Trial values come from the ``.dat`` file TOLMONTE writes beside the lens (one
 line per trial and zoom, one column per field); the nominal values and the
 cumulative table of changes come from the listing.
@@ -36,15 +42,16 @@ METRICS = {
 OPTIONS = "NNNNNNNYN"
 FREEZE = "CCY SA 100; THC SA 100; GLC SA 100"
 CODES = edits.PARAMETER_CODES
+# What TOLMONTE declares for its metric macros, which leave their results in ^imagqual.
+METRIC_GLOBALS = ("gbl num ^imagqual(99,50)", "gbl num ^zposition(99)", "gbl num ^error", "gbl num ^degradation",
+                  "gbl str ^description", "gbl str ^format")
 _pending: dict[int, dict[str, Any]] = {}
 
 
-def build_command(lens: str, metric: str, trials: int, frequency: float | None, azimuth: str,
-                  percent: float | None) -> str:
+def metric_call(metric: str, frequency: float | None, azimuth: str, percent: float | None) -> tuple[str, str]:
+    """The metric's macro in cv_macro:, and its parameters."""
     if metric not in METRICS:
         raise ValueError(f"metric must be one of {', '.join(METRICS)}.")
-    if not 1 <= int(trials) <= 10000:
-        raise ValueError("trials must be 1 to 10000.")
     params = ""
     if metric == "mtf":
         if frequency is None or not float(frequency) > 0:
@@ -58,7 +65,40 @@ def build_command(lens: str, metric: str, trials: int, frequency: float | None, 
         if not 0 < p < 100:
             raise ValueError("percent must be between 0 and 100.")
         params = f" {p:.12g}"
-    return f'in cv_macro:tolmonte "{lens}" {METRICS[metric][0]} tolcomp {int(trials)} {OPTIONS}{params}'
+    return METRICS[metric][0], params
+
+
+def build_command(lens: str, metric: str, trials: int, frequency: float | None, azimuth: str,
+                  percent: float | None) -> str:
+    macro, params = metric_call(metric, frequency, azimuth, percent)
+    if not 1 <= int(trials) <= 10000:
+        raise ValueError("trials must be 1 to 10000.")
+    return f'in cv_macro:tolmonte "{lens}" {macro} tolcomp {int(trials)} {OPTIONS}{params}'
+
+
+def session_nominal(ops: Ops, macro: str, params: str) -> tuple[dict[tuple[int, int], float], str | None]:
+    """The metric per (zoom, field) on the lens as it is, and why there is none if it failed.
+
+    Runs the macro TOLMONTE evaluates its nominal and its trials with, so the
+    values differ from TOLMONTE's nominal only by the refocus.
+    """
+    def evaluate() -> dict[tuple[int, int], float]:
+        zooms = range(1, int(ops.eva("(ZOOMCOUNT)")) + 1)
+        active = [z for z in zooms if float(ops.eva(f"(POS Z{z})")) == 1.0]
+        setup = [*METRIC_GLOBALS, *(f"^zposition({z}) == {1 if z in active else 0}" for z in zooms), "^error == 0"]
+        for text in (*setup, f"in cv_macro:{macro}{params}"):
+            if errors := ops.cmd(text)["errors"]:
+                raise RuntimeError("; ".join(errors))
+        if float(ops.eva("^error")) != 0.0:
+            raise RuntimeError("the metric failed on the lens as it is")
+        return {(z, f): float(f"{float(ops.eva(f'^imagqual({z},{f})')):.6g}")
+                for z in active for f in range(1, int(ops.cv.FieldCount) + 1)}
+
+    # Its warnings (the PSF grid's edge) are dropped, as TOLMONTE drops them for its own nominal.
+    values, errors, _ = ops.soft(evaluate)
+    if values is None or errors:
+        return {}, "; ".join(dict.fromkeys(errors)) or "no value"
+    return values, None
 
 
 def parse_listing(text: str) -> dict[str, Any]:
@@ -112,7 +152,8 @@ def _quantile(sorted_values: list[float], q: float) -> float:
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (pos - lo)
 
 
-def summarize(dat: dict, listing: dict, threshold: float | None) -> dict[str, Any]:
+def summarize(dat: dict, listing: dict, threshold: float | None,
+              session: dict[tuple[int, int], float] | None = None) -> dict[str, Any]:
     worse_up = dat["degradation"] >= 0  # +1: a larger value is worse (spot); -1: smaller is worse (MTF)
     cumulative = {(c["zoom"], c["field"]): c["change"] for c in listing.get("cumulative", [])}
     per_field = []
@@ -127,6 +168,8 @@ def summarize(dat: dict, listing: dict, threshold: float | None) -> dict[str, An
         entry: dict[str, Any] = {"zoom": key[0], "field": key[1], "nominal": dat["nominal"][key],
                                  "mean": round(mean, 6), "std": round(std, 6), "best": s[0] if worse_up else s[-1],
                                  "worst": s[-1] if worse_up else s[0], "builds_at_least_this_good": good}
+        if session and key in session:
+            entry = {"zoom": key[0], "field": key[1], "session_nominal": session[key], **entry}
         if key in cumulative:
             entry["codev_change_cumulative"] = cumulative[key]
         if threshold is not None:
@@ -182,6 +225,7 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
         return {"ok": False, "error_detail": "A Monte Carlo run is already in progress; call get_monte_carlo_result."}
     paths = _paths(engine)
     command = build_command(str(paths["lens"]), metric, trials, frequency, azimuth, percent)
+    macro, params = metric_call(metric, frequency, azimuth, percent)
 
     def prepare(ops: Ops) -> dict:
         tolerances = int(ops.eva("(NUM TOL)"))
@@ -200,6 +244,7 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
         if r["errors"] or not paths["before"].is_file():
             return {"ok": False, "error_detail": "Could not save a copy of the lens.", "codev_errors": r["errors"]}
         try:
+            nominal, nominal_problem = session_nominal(ops, macro, params)
             # Freeze everything, then vary only the compensators. Solves are kept,
             # except on a compensator (varying a solved value replaces the solve).
             setup_warnings = []
@@ -218,6 +263,7 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
         except Exception as exc:  # the lens is already changed, so never leave without putting it back
             return refuse(ops, fingerprint, f"Could not prepare the lens: {exc}")
         return {"tolerances": tolerances, "variables": listed or [], "fingerprint": fingerprint,
+                "nominal": nominal, "nominal_problem": nominal_problem,
                 "setup_notes": [w.split("\n")[0].strip() for w in setup_warnings]}
 
     def refuse(ops: Ops, fingerprint: dict, why: str) -> dict:
@@ -244,10 +290,20 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
         "paths": paths, "command": command, "metric": metric, "threshold": threshold, "trials": trials,
         "fingerprint": prep["fingerprint"], "compensators_requested": prep["variables"],
         "tolerances": prep["tolerances"], "setup_notes": prep["setup_notes"], "started": time.time(),
+        "nominal": prep["nominal"], "nominal_problem": prep["nominal_problem"],
         "errors": list(started.get("errors", [])), "warnings": list(started.get("warnings", [])),
         "session": engine.session_id,
     }
     return result(engine, wait_s)
+
+
+REFOCUS_NOTE = ("refocuses with AUT on the listed compensators, and evaluates the metric. TOLMONTE refocuses the nominal "
+                "in the same way, and nominal is the metric after that; session_nominal is the metric on the session's "
+                "lens as it is, where TOR and the analysis tools start. The two can differ a lot, either way: the "
+                "refocus minimizes AUT's default error function (transverse ray aberrations), not the metric. "
+                "codev_change_cumulative is relative to nominal. ")
+UNCOMPENSATED_NOTE = ("and evaluates the metric. AUT has nothing to refocus, so nominal is the same as session_nominal, "
+                      "the metric on the session's lens. ")
 
 
 def pending(engine: CodeVEngine) -> bool:
@@ -297,7 +353,7 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
         try:
             dat = parse_dat(paths["dat"].read_text(encoding="utf-8", errors="replace"))
             if dat["trials"]:
-                report.update(summarize(dat, listing, job["threshold"]))
+                report.update(summarize(dat, listing, job["threshold"], job["nominal"]))
             else:
                 report["ok"] = False
                 report["trials"] = 0
@@ -313,9 +369,11 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
         report["compensators_note"] = "No compensation: the trials were evaluated as perturbed."
     if job["setup_notes"]:
         report["setup_notes"] = job["setup_notes"]
+    if job["nominal_problem"]:
+        report["session_nominal_note"] = ("The metric could not be evaluated on the session's lens, so there is no "
+                                          f"session_nominal: {job['nominal_problem']}")
     report["note"] = ("Each trial applies all tolerances at once with random values (truncated Gaussian), "
-                      "compensates with AUT on the listed variables, and evaluates the metric. The nominal is "
-                      "first re-optimized on the compensators, so it can differ slightly from the session's lens. "
+                      + (REFOCUS_NOTE if listing["compensators"] else UNCOMPENSATED_NOTE) +
                       "builds_at_least_this_good gives the value that 50/84.1/97.7% of trials meet or beat."
                       + ("" if "restore_problem" in done else " The session's lens is put back as it was."))
     report["errors"], report["warnings"] = errors, warnings
