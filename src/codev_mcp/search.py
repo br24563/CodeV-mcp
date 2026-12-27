@@ -499,8 +499,8 @@ def _report(job: _Search) -> dict[str, Any]:
     if state in ("searching", "collecting"):
         listing = _listing(job.folder)
         table = _table(listing)
-        out.update(solutions_found=len(_solution_files(job.folder)), best_error_function=min(table.values(), default=None),
-                   start_error_function=_start_value(listing))
+        out.update({"solutions_found": len(_solution_files(job.folder)), "best_error_function": min(table.values(), default=None),
+                    "start_error_function": _start_value(listing)})
         if state == "searching":
             out["minutes_left"] = round(max(0.0, rec["minutes"] - (time.time() - rec["started"]) / 60), 2)
             out["hint"] = ("It runs on by itself. Call get_global_search_result to see how far it is, with stop to end it now and keep "

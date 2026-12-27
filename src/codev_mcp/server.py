@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
 from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo, orphans, plots,
-                       reference, requirements as spec_sheets, reverse, settings, shape_edits, shapes, snapshots, support, sysdata,
+                       ranking, reference, requirements as spec_sheets, reverse, search, settings, shape_edits, shapes, snapshots, support, sysdata,
                        toldata, variables, zoom_edits, zooms as zoom_positions)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
@@ -64,6 +64,10 @@ value; do not get round that with `run_command`, which sets every position witho
 To turn a lens end for end use `reverse_system`, never surface by surface: it keeps the light
 cone and proves the result.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
+When a design has stopped improving, `global_search` looks for different ones, for minutes or
+overnight, beside the session; `get_global_search_result` tells how far it is and gives the solutions as
+snapshots. `rank_versions` ranks them, or any snapshots, as designed and as built with the
+same tolerances: say which tolerances, and choose by both ranks and the manufacturability verdict.
 
 When the user says what a lens must do (focal length, MTF, distortion, length),
 record it with `set_requirements`; it is kept on disk with that lens. After a
@@ -255,7 +259,8 @@ def session_status() -> dict[str, Any]:
     After `idle_timeout_minutes` without a tool call, CODE V is stopped to free
     the licence seat (never during a long command). The lens is snapshotted
     first and restored automatically by the next tool call, whose result then
-    carries a `session_notice`.
+    carries a `session_notice`. `global_search` appears while one is running: it
+    holds a licence seat of its own, until it ends.
     """
     codev_dir = settings.codev_dir()
     return {
@@ -272,6 +277,7 @@ def session_status() -> dict[str, Any]:
             "codev_install_folder": str(codev_dir) if codev_dir else None,
             "codev_install_folder_source": "setting" if codev_dir else "COM registration",
         },
+        **({"global_search": running} if (running := search.status(engine)) else {}),
         "warnings": settings.warnings(),
     }
 
@@ -862,8 +868,13 @@ def list_snapshots() -> dict[str, Any]:
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True), meta=_ask_meta())
 def delete_snapshot(label: str) -> dict[str, Any]:
-    """Delete a saved snapshot and its .len file. This cannot be undone."""
-    return snapshots.delete_snapshot(engine, label)
+    """Delete a saved snapshot and its .len file. This cannot be undone.
+
+    A label that ends in `*` deletes every snapshot that begins so, listed in
+    `deleted`. `search-1-*` discards the solutions of that global search, and
+    the search's own files with them, those not kept as snapshots included.
+    """
+    return search.delete_snapshot(engine, label)
 
 
 # -- analyses -----------------------------------------------------------------
@@ -1414,6 +1425,131 @@ def get_optimization_result() -> dict[str, Any]:
     return optimizer.result(engine)
 
 
+# -- global search and ranking ---------------------------------------------------
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
+def global_search(
+    minutes: float,
+    constraints: list[Constraint] | None = None,
+    variables: list[VariableChange] | None = None,
+    thickness_limits: ThicknessLimits | None = None,
+    field_weights: list[float] | None = None,
+    error_function: Literal["ray", "wavefront"] = "ray",
+    cycles: int = 25,
+    release_solves: bool = False,
+    zoom_weights: list[float] | None = None,
+    keep: int = 10,
+    release_session: bool = False,
+    wait_s: float = 5.0,
+) -> dict[str, Any]:
+    """Look for different designs with CODE V's Global Synthesis, starting from the current lens, for `minutes`.
+
+    Where `optimize` goes down to the nearest solution, this goes on to others
+    with the same elements, for minutes or overnight (up to 10080). The settings
+    are those of `optimize`, and `cycles` is the most for each solution. Give
+    `thickness_limits`, with min_edge, or many solutions cannot be made; on a
+    zoomed lens give a focal length per position. Settings that CODE V does not
+    accept are refused before it starts.
+
+    Returns at once. It runs in a CODE V of its own, with a second licence seat,
+    so the session stays free, its lens and variables are not changed, and an
+    idle timeout does not matter. Starting takes up to a minute.
+    `release_session`, for a licence with one seat, gives the session's seat to
+    the search; its lens comes back with the next call that needs it, so make
+    none until the search is over. Follow with `get_global_search_result`.
+
+    The search ends if this server does, for instance when the client is closed;
+    what it had found is then collected by the next call.
+    """
+    return search.start(
+        engine, minutes, keep, release_session, wait_s,
+        variables=[v.model_dump() for v in variables] if variables else None,
+        constraints=[c.model_dump() for c in constraints] if constraints else None,
+        thickness_limits=thickness_limits.model_dump() if thickness_limits else None,
+        field_weights=field_weights, error_function=error_function, cycles=cycles,
+        release_solves=release_solves, zoom_weights=zoom_weights,
+    )
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
+def get_global_search_result(stop: bool = False, wait_s: float = 0.0, search_name: str | None = None) -> dict[str, Any]:
+    """How far a global search is, or its solutions once it is over. `stop` ends it now and keeps what it found.
+
+    While it runs: the solutions found so far, the best error function and the
+    one it started from, and `minutes_left`. Looking does not disturb it.
+
+    Once it is over, `solutions` lists the best `keep` as snapshots
+    (`search-1-01`, ...), lowest error function first; the current lens stays as
+    it is until you `restore_snapshot` one. `duplicates` were nearly the same
+    as another, `constraints_unmet` marks a solution that misses a constraint,
+    and `not_kept` and `unreadable` say what else there was. Compare them with
+    `rank_versions`, not by error function alone.
+
+    Solutions are on disk from the moment they are found. If CODE V, the licence
+    server or this server stopped, call this again to collect them.
+    `search_name` names an earlier search; the last one otherwise.
+    """
+    return search.result(engine, search_name, stop, wait_s)
+
+
+class Measure(BaseModel):
+    quantity: Literal["mtf", "strehl", "depth_of_focus", "rms_spot_diameter", "rms_wavefront", "distortion", "total_track",
+                      "overall_length", "lens_diameter"] = Field(description="As in set_requirements.")
+    frequency: float | None = Field(default=None, description="For mtf and depth_of_focus: cycles/mm.")
+    frequency_space: Literal["image", "object"] | None = None
+    threshold: float | None = Field(default=None, description="For depth_of_focus: a modulation, 0 to 1.")
+    azimuth: Literal["tan", "rad"] | None = Field(default=None, description="For mtf; omit for the worse of both.")
+    wavelength: int | None = Field(default=None, description="For rms_wavefront and strehl; omit for polychromatic.")
+    fields: list[int] | None = Field(default=None, description="Field numbers; omit for all.")
+    zooms: list[int] | None = Field(default=None, description="Zoom positions; omit for all active ones.")
+
+
+@mcp.tool(annotations=_read_only())
+def rank_versions(
+    snapshots: list[str],
+    include_current: bool = False,
+    measures: list[Measure] | None = None,
+    lens: str | None = None,
+    criterion: Literal["rms", "mtf"] = "rms",
+    frequency: float | None = None,
+    azimuth: Literal["tan", "rad"] = "tan",
+    tolerance_sizes: dict[str, float] | None = None,
+    tolerances_from: str | None = None,
+    release_session: bool = False,
+    wait_s: float = 240.0,
+    stop: bool = False,
+) -> dict[str, Any]:
+    """Rank versions of a lens as designed and as built, side by side, to find those that are better once made.
+
+    `snapshots` are labels; one that ends in `*` stands for all that begin so,
+    such as `search-1-*` for a global search's solutions. Every version gets
+    `nominal_rank` and `as_built_rank`, the best as built first, with its
+    elements, length and manufacturability verdict. One that could not be ranked
+    is listed with the reason in `not_ranked`.
+
+    As designed: by `measures` (the first decides, the others are shown), else
+    by the spec sheet recorded for the lens (or for `lens`), else by the
+    `criterion`. As built: `criterion` "rms" (wavefront) or "mtf" (with
+    `frequency` and `azimuth`) with tolerances, at the worst field, from CODE
+    V's TOR.
+
+    All versions get the same tolerances, stated in `tolerances`: CODE V's
+    default set with focus as compensator, with `tolerance_sizes` by type where
+    given ({"DLT": 0.05, "DSY": 0.02}, units as in set_tolerances); or, for
+    versions with the same surfaces, those of the version `tolerances_from`
+    (a label, or "(current lens)"). Tell the user which were used.
+
+    The work is done in a CODE V of its own with a second licence seat, and
+    changes neither the session nor the snapshots. Starting it takes up to a
+    minute, and each version a few seconds, more for many elements. If it is not
+    done within `wait_s`, call again with the same arguments; `stop` ends it
+    with what it has. `release_session` is as for `global_search`.
+    """
+    return ranking.rank(engine, snapshots, include_current, [m.model_dump(exclude_none=True) for m in measures] if measures else None,
+                        lens, criterion, frequency, azimuth, tolerance_sizes, tolerances_from, release_session, wait_s, stop)
+
+
 # -- tolerancing ---------------------------------------------------------------
 
 
@@ -1639,6 +1775,8 @@ def main() -> None:
     finally:
         # Release the licence when the client disconnects. Done here rather
         # than in atexit, which runs after the COM worker thread is gone.
+        search.shutdown(engine)
+        ranking.shutdown(engine)
         engine.shutdown()
         if engine.running:
             engine.stop()

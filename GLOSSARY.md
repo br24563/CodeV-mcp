@@ -72,6 +72,18 @@ _Avoid_: skipped, unknown, N/A
 One state of a lens that can be compared with others: a **Snapshot** or the lens in the session.
 _Avoid_: variant, revision
 
+**Global search**:
+A run of CODE V's Global Synthesis, which looks for other designs with the same elements beside the session, for as long as it is given.
+_Avoid_: global optimization (in tool names), GS
+
+**Solution**:
+One design a **Global search** found. Those kept are **Snapshots**.
+_Avoid_: candidate, local minimum, hit
+
+**As designed / as built**:
+A lens's performance without and with tolerances. As built is the value 97.7% of builds stay within, at the worst field and zoom position, after compensation.
+_Avoid_: nominal (alone, in results shown to a designer), toleranced
+
 **Reference data**:
 The manual and glass catalogs indexed from the user's own CODE V install, kept only on their machine.
 _Avoid_: reference database, docs index

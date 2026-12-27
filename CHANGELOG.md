@@ -80,6 +80,20 @@ described in the README's Support section.
   after at every position, and each constraint's position and value before.
   `set_variables` takes `zooms` to vary a value at chosen positions, and `plot`
   takes `zoom` to draw one position.
+- **Global search.** `global_search` runs CODE V's Global Synthesis from the
+  current lens, with the settings of `optimize`, for minutes or overnight. It
+  runs in a CODE V of its own, with a second licence seat, so the session stays
+  free and its lens unchanged. `get_global_search_result` tells how far it is,
+  ends it early if asked, and gives the best solutions as snapshots,
+  near-duplicates left out. Solutions are on disk as soon as they are found, and
+  are collected even if CODE V or the server stopped.
+- **As-built ranking.** `rank_versions` ranks a search's solutions, or any
+  snapshots, as designed (on measures you choose, or the spec sheet) and as
+  built (TOR with the same tolerances for all, stated in the result), side by
+  side, with element count, length and the manufacturability verdict. What could
+  not be ranked is listed with the reason.
+- `delete_snapshot` takes a label ending in `*` for all that begin so.
+- `session_status` names a global search that is running.
 
 ### Changed
 

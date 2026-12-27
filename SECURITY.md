@@ -76,6 +76,10 @@ How the asking happens depends on how you installed codev-mcp:
   extra seat, and the idle timeout does not apply.
 - If CODE V fails to start, the server ends the CODE V process it created,
   so it does not hold a seat.
+- **A global search or a ranking takes a second seat**, for a CODE V of its own,
+  from the call that starts it until it is over. A search can be told to run for
+  hours. `session_status` names one that is running, and
+  `get_global_search_result` with `stop` ends it.
 - The server ends only a CODE V it can prove it started: the process its own
   COM connection names, which must be new and launched by COM. A window you
   open, another codev-mcp server's CODE V and another program's are never

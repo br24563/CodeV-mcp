@@ -8,7 +8,8 @@ own licensed install. Claude can:
 - open and edit lenses, aspheres and tilted surfaces included, with every
   change read back;
 - run analyses: spot size, wavefront, MTF, distortion and field curves;
-- optimize with typed constraints;
+- optimize with typed constraints, and search for different designs overnight;
+- rank designs by how they perform once built, not only on paper;
 - keep a lens's requirements and check any version of it against them;
 - tolerance with TOR and Monte Carlo;
 - plot the design;
@@ -31,7 +32,8 @@ Technologies, which has owned CODE V since buying it from Synopsys in October
 - Windows 10 or 11
 - CODE V installed, with its COM server registered (the CODE V installer does
   this)
-- A CODE V licence. Each background session takes one seat while it runs.
+- A CODE V licence. Each background session takes one seat while it runs, and
+  a global search or a ranking takes a second one.
 
 ## Install
 
@@ -175,6 +177,8 @@ through to the server.
      similar index and dispersion, swap it in and re-optimize."
    - "Tolerance the lens for MTF at 30 lp/mm and predict the yield if 0.4 is
      the minimum."
+   - "Search for better designs overnight at 50 mm focal length with edges of
+     at least 1 mm, then tell me which will be best once built."
    - "Show me the layout and the ray fans."
 
 ## Settings
@@ -369,6 +373,38 @@ each change.
   is recorded again. Other changes since then, such as the aperture, are given
   as warnings.
 
+**Global search.** `global_search` runs CODE V's Global Synthesis from the
+current lens, with the settings of `optimize`, for the minutes you give, up to
+a week.
+
+- It runs in a CODE V of its own with a second licence seat. The session's lens
+  is not changed and you can go on working on it. If your licence has one seat,
+  `release_session` gives the session's seat to the search; the lens comes back
+  when the search is over.
+- CODE V writes each solution to disk as it finds it. If CODE V, the licence
+  server or codev-mcp stops, what was found is collected by the next
+  `get_global_search_result`. The search itself ends with codev-mcp, so leave
+  Claude open overnight, and the computer awake.
+- CODE V does not react to a request to stop a search before its time is up, so
+  stopping early ends the search's CODE V. No solution is lost.
+- The best 10 (or `keep`) become snapshots such as `search-1-01`. Near-duplicates
+  are listed and left out. `delete_snapshot` with `search-1-*` discards them and
+  the search's files.
+- It keeps the number of elements and the glasses, unless a glass is a variable.
+
+**As designed and as built.** `rank_versions` ranks snapshots twice, side by
+side: by what you choose (or the spec sheet) as designed, and by TOR with
+tolerances as built.
+
+- Every version gets the same tolerances, and the result states them: CODE V's
+  default set, with your sizes by type where you give them, and focus as the
+  compensator; or the tolerances of one version, for versions with the same
+  surfaces. The ranking depends on them, so use your supplier's.
+- A version is as good as its worst field and zoom position. TOR's value is the
+  one that 97.7% of builds stay within, assuming small, independent errors;
+  check the choice with `monte_carlo`.
+- A version that could not be ranked is listed with the reason.
+
 **The licence seat.** Any tool that needs CODE V starts a hidden background
 session, which takes one seat. With a single seat and the CODE V GUI open,
 those calls fail with a licence error; use your own window instead (below).
@@ -443,12 +479,14 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `get_mtf_through_focus` | MTF over a range of focus: best focus per field, the best compromise over the fields, and the depth of focus at a modulation you give; or the depth of field, by moving a finite object. Leaves the lens as it was |
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images, at every zoom position or one |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
-| `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
+| `list_snapshots` / `delete_snapshot` | Manage saved snapshots; a label ending in `*` deletes all that begin so |
 | `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, edge and centre thickness, magnification, MTF (at image or object frequencies), depth of focus, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
 | `check_requirements` | The current lens against its requirements: pass, fail or not checked for each, with the value, the margin and the worst field and zoom position, and an overall verdict |
 | `compare_versions` | Snapshots and the current lens side by side on the same requirements. The session's lens is put back afterwards |
 | `check_manufacturability` | Centre and edge thickness and sag of every element, and the air gaps; what is impossible, beyond a limit or near it, with the margin; clear diameters that grew since a snapshot; what could not be judged |
 | `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights. Reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations. On a zoom lens: a constraint and a weight for each position, and focal length and spots before and after at each |
+| `global_search` / `get_global_search_result` | Look for different designs with CODE V's Global Synthesis, for minutes or overnight, beside the session; see how far it is, stop it early, and get the solutions as snapshots |
+| `rank_versions` | Rank a search's solutions, or any snapshots, as designed and as built with the same tolerances, side by side, with elements, length and the manufacturability verdict |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions. Confirmed by read-back, all or nothing |
 | `tolerance_analysis` | TOR on RMS wavefront or MTF, in sensitivity mode (the lens's tolerances) or inverse mode (a full budget that `set_tolerances` accepts). Gives per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most. Leaves the lens's tolerances as they were |

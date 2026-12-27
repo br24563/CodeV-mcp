@@ -96,6 +96,7 @@ change before opening a pull request, and say which you ran. All but
 | `tolerance_test` | `tolerance_analysis` on the Cooke triplet (RMS and MTF), a zoom lens and a decentered mirror system: each field's value with tolerances equals nominal plus probable change, repeated runs agree, no tolerances are left behind |
 | `monte_carlo_test` | Sets, reads back and deletes tolerances and compensators; compares TOR's sensitivity and inverse modes; runs `monte_carlo` on four metrics and a zoom lens, checking the lens, variables and tolerances come back unchanged. Checks `session_nominal` against TOR and `get_mtf`, and that aspheric, per-zoom and mirror lenses are fully frozen. On the double Gauss: qualifiers, rollback of a failed change, the inverse budget |
 | `optimize_test` | `optimize` on the Cooke triplet and a zoom lens: constraints met, undo by snapshot, wavefront error function, a constraint CODE V rejects, and aspheric, grating, per-zoom and coupled values in the report. On the double Gauss: AUT's stop reason, `min_improvement`, and that a wavefront call's warnings do not leak into the next tool |
+| `search_test [PART ...]` | `global_search` on the Cooke triplet and a zoom lens: progress, the session used and released meanwhile, the solutions as snapshots, stopping early, a CODE V killed during a search, a server that goes, settings that are refused. `rank_versions` on the solutions, with as-built values worked out by hand with `tolerance_analysis`. Two seats; the parts (`search`, `end`, `zoom`, `refuse`) can run side by side |
 | `version_check OLD_DIR NEW_DIR` | Compares two CODE V installs without a licence: the COM methods the tools call, the manual pages they rely on, sample lenses and glass catalogs. Run it when a new CODE V version arrives |
 | `disconnect_test` | Whether a disconnect releases the licence seat: a clean exit, Claude Code's 300 ms kill, and an instant kill, whose leftover CODE V the next server must end. `together`: two servers starting at once each claim their own CODE V, and only a dead one's is ended (two seats) |
 | `mcp_client_test` | Launches the server over stdio and calls its tools the way an agent would |
@@ -203,6 +204,11 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/manufacturability.py`: the limits, and what is judged against
   them
 - `src/codev_mcp/optimize.py`: typed optimization
+- `src/codev_mcp/search.py`: Global Synthesis in a CODE V beside the session, its
+  files, and its solutions as snapshots. Long work that must not block the
+  session or touch its lens gets its CODE V from `CodeVEngine.beside`
+- `src/codev_mcp/ranking.py`: versions ranked as designed and as built, with one
+  set of tolerances
 - `src/codev_mcp/toldata.py`: tolerances and compensators in the lens, with
   read-back
 - `src/codev_mcp/tolerance.py`: TOR sensitivity analysis (listing parser)
