@@ -276,6 +276,7 @@ def test_vignetting_is_recomputed_at_every_position_when_asked(zoomed):
     ({"parameter": "reference_wavelength"}, lambda: server.set_wavelengths([600.0, 500.0])),
     ({"parameter": "stop"}, lambda: server.set_stop(2)),
     ({"parameter": "glass", "surface": 1}, lambda: server.set_surface(1, glass="HF1_NHG")),
+    ({"parameter": "glass", "surface": 1}, lambda: server.set_surface(1, mirror=True)),  # which takes the glass before it
     ({"parameter": "glass", "surface": 1}, lambda: server.replace_glass("HF1_CDGM", surfaces=[1])),
     ({"parameter": "glass", "surface": 1}, lambda: server.replace_glass("HF1_CDGM", old="OLD1")),  # which it has at position 2 only
 ])

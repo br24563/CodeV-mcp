@@ -99,7 +99,7 @@ def test_what_makes_no_sense_is_refused(eng, kwargs, words):
 
 
 def test_a_surface_that_reflects_in_some_zoom_positions_only_is_refused(eng):
-    eng.fake.ZoomCount = 2
+    eng.fake.ZoomCount, eng.fake.writes_lens = 2, True
     eng.fake.values["(RMD S3 Z2)"] = "REFL"
     r = server.set_surface(3, mirror=True)
     assert not r["ok"] and "zoom" in r["error_detail"] and eng.fake.surfaces[3].get("rmd") is None
