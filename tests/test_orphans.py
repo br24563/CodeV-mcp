@@ -20,7 +20,8 @@ def world(monkeypatch, tmp_path):
     running = {ME: (1, "python.exe")}
     ended = []
 
-    def terminate_tree(pid):
+    def terminate_tree(pid, created):
+        assert running[pid][0] == created
         running.pop(pid, None)
         ended.append(pid)
         return [pid]
@@ -31,10 +32,10 @@ def world(monkeypatch, tmp_path):
     return running, ended
 
 
-def write_entry(server_pid, server_created, codev):
+def write_entry(server_pid, server_created, codev, **proof):
     orphans.ledger_dir().mkdir(parents=True, exist_ok=True)
     entry = {"server": {"pid": server_pid, "created": server_created},
-             "codev": [{"pid": pid, "created": created} for pid, created in codev]}
+             "codev": [{"pid": pid, "created": created} for pid, created in codev], **(proof or {"proven": True})}
     path = orphans.ledger_dir() / f"{server_pid}.json"
     path.write_text(json.dumps(entry), encoding="utf-8")
     return path
@@ -43,9 +44,10 @@ def write_entry(server_pid, server_created, codev):
 def test_record_and_clear(world):
     running, _ = world
     running[CODEV] = (7, "cvgui.exe")
-    orphans.record({CODEV})
+    orphans.record({CODEV: 7})
     entry = json.loads((orphans.ledger_dir() / f"{ME}.json").read_text(encoding="utf-8"))
-    assert entry == {"server": {"pid": ME, "created": 1}, "codev": [{"pid": CODEV, "created": 7}]}
+    assert entry == {"server": {"pid": ME, "created": 1}, "codev": [{"pid": CODEV, "created": 7}], "proven": True}
+    assert [p.name for p in orphans.ledger_dir().iterdir()] == [f"{ME}.json"]
     assert orphans.find() == []  # this server's own entry is never an orphan
     orphans.clear()
     assert not (orphans.ledger_dir() / f"{ME}.json").exists()
@@ -55,9 +57,21 @@ def test_dead_server_codev_is_ended(world):
     running, ended = world
     running[CODEV] = (7, "cvgui.exe")
     path = write_entry(OTHER_SERVER, 3, [(CODEV, 7)])  # the other server is not running
-    assert [e["running"] for e in orphans.find()] == [[CODEV]]
+    assert [e["running"] for e in orphans.find()] == [[{"pid": CODEV, "created": 7}]]
     assert orphans.reap() == [CODEV]
     assert ended == [CODEV] and not path.exists()
+
+
+def test_what_an_earlier_version_only_supposed_was_its_own_is_left_alone(world):
+    """Up to 0.5.0, a window the user opened while a server started CODE V was noted as that server's."""
+    running, ended = world
+    running[CODEV] = (7, "cvgui.exe")
+    path = write_entry(OTHER_SERVER, 3, [(CODEV, 7)], proven=False)
+    assert orphans.reap() == [] == ended and path.exists()
+    check = doctor.check_orphans()
+    assert check.status == "WARN" and str(CODEV) in check.detail and "may be your own" in check.detail
+    del running[CODEV]
+    assert orphans.reap() == [] and not path.exists()
 
 
 def test_live_server_is_left_alone(world):

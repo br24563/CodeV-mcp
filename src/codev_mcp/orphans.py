@@ -10,9 +10,15 @@ kill on Windows, release the seat; an instant kill does not.
 So each server writes ``<data folder>\\sessions\\<server pid>.json`` when it
 starts CODE V, naming its own process and the CODE V processes, each with its
 creation time (process ids are reused), and deletes it when it stops CODE V.
-On its next start, a server ends the CODE V processes of any entry whose
-server is gone, then deletes the entry. Entries of servers still running are
-left alone, so two clients can each run a server.
+It names only a process shown to be its own (ownership.py), and says so
+(``proven``). On its next start, a server ends the CODE V processes of any such
+entry whose server is gone, then deletes the entry. Entries of servers still
+running are left alone, so two clients can each run a server.
+
+Versions up to 0.5.0 named every CODE V that appeared while they started one,
+which could be the user's window. Their entries have no ``proven``, so nothing
+in them is ended; they stay, for ``diagnose`` to report, until those processes
+are gone.
 """
 
 from __future__ import annotations
@@ -23,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 from codev_mcp import procs, settings
-
-CODEV_EXE = "cvgui.exe"
+from codev_mcp.logs import LOGGER
+from codev_mcp.ownership import CODEV_EXE
 
 
 def ledger_dir() -> Path:
@@ -35,16 +41,20 @@ def _entry_path(server_pid: int) -> Path:
     return ledger_dir() / f"{server_pid}.json"
 
 
-def record(codev_pids: set[int]) -> None:
-    """Note the CODE V processes this server just started. Never raises."""
+def record(codev: dict[int, int]) -> None:
+    """Note the CODE V this server just started, as {pid: creation time}. Never raises."""
     try:
         me = os.getpid()
         entry = {
             "server": {"pid": me, "created": procs.creation_time(me)},
-            "codev": [{"pid": pid, "created": procs.creation_time(pid)} for pid in sorted(codev_pids)],
+            "codev": [{"pid": pid, "created": created} for pid, created in sorted(codev.items())],
+            "proven": True,
         }
         ledger_dir().mkdir(parents=True, exist_ok=True)
-        _entry_path(me).write_text(json.dumps(entry), encoding="utf-8")
+        # In one step: a server starting now would delete a half-written entry as damaged.
+        half = _entry_path(me).with_suffix(".tmp")
+        half.write_text(json.dumps(entry), encoding="utf-8")
+        os.replace(half, _entry_path(me))
     except Exception:
         pass
 
@@ -63,7 +73,10 @@ def _alive(proc: dict[str, Any]) -> bool:
 
 
 def find() -> list[dict[str, Any]]:
-    """Entries whose server is gone, each with the CODE V processes of it still running."""
+    """Entries whose server is gone, each with the CODE V processes of it still ``running``.
+
+    Those an earlier version named without proof are ``unproven`` instead.
+    """
     found = []
     folder = ledger_dir()
     if not folder.is_dir():
@@ -73,13 +86,15 @@ def find() -> list[dict[str, Any]]:
             entry = json.loads(path.read_text(encoding="utf-8"))
             server = entry["server"]
             codev = entry["codev"]
+            proven = entry.get("proven") is True
         except (OSError, ValueError, KeyError, TypeError):
-            found.append({"path": path, "server_pid": None, "running": []})
+            found.append({"path": path, "server_pid": None, "running": [], "unproven": []})
             continue
         if server.get("pid") == os.getpid() or _alive(server):
             continue  # this server, or another one still running
-        running = [p for p in codev if _alive(p) and procs.exe_name(p["pid"]) == CODEV_EXE]
-        found.append({"path": path, "server_pid": server.get("pid"), "running": [p["pid"] for p in running]})
+        left = [p for p in codev if _alive(p) and procs.exe_name(p["pid"]) == CODEV_EXE]
+        found.append({"path": path, "server_pid": server.get("pid"), "running": left if proven else [],
+                      "unproven": [] if proven else left})
     return found
 
 
@@ -88,8 +103,12 @@ def reap() -> list[int]:
     ended: list[int] = []
     try:
         for entry in find():
-            for pid in entry["running"]:
-                ended += procs.terminate_tree(pid)
+            for codev in entry["running"]:
+                ended += procs.terminate_tree(codev["pid"], codev["created"])
+            if entry["unproven"]:
+                LOGGER.warning("left alone CODE V processes %s, which an earlier version may have started or the user "
+                               "may have opened", [p["pid"] for p in entry["unproven"]])
+                continue
             try:
                 entry["path"].unlink(missing_ok=True)
             except OSError:
