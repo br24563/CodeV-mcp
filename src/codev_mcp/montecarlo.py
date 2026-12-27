@@ -309,16 +309,18 @@ UNCOMPENSATED_NOTE = ("and evaluates the metric. AUT has nothing to refocus, so 
                       "the metric on the session's lens, to within CODE V's numerical noise. ")
 
 
-def _uncompensated_note(solves: list[dict] | None) -> str:
-    """What still adjusts the trials of a run without compensators. ``solves`` is None if they could not be read."""
+def _solves_note(solves: list[dict] | None, compensated: bool) -> str | None:
+    """What adjusts the trials besides compensators, or None if only they do. ``solves`` is None if they could not be read."""
     if solves is None:
-        return ("No compensators. Any solves of the lens, which could not be read, still act in every trial; a paraxial image "
+        return (("Besides the compensators, any" if compensated else "No compensators. Any")
+                + " solves of the lens, which could not be read, still act in every trial; a paraxial image "
                 "solve (PIM) refocuses each one.")
     active = [s for s in solves if s["solve"] != "PIK"]  # a pickup copies another value
     if not active:
-        return "No compensation: the trials were evaluated as perturbed."
+        return None if compensated else "No compensation: the trials were evaluated as perturbed."
     names = ", ".join(f"{s['solve']} on S{s['surface']} {s['parameter']}" for s in active)
-    note = f"No compensators, but the lens's solves still act in every trial: {names}."
+    note = (f"The lens's solves still act in every trial, besides the compensators: {names}." if compensated
+            else f"No compensators, but the lens's solves still act in every trial: {names}.")
     if any(s["solve"] == "PIM" for s in active):
         note += (" PIM is the paraxial image solve: it refocuses each trial to its paraxial image. For trials at a fixed "
                  "image distance, remove it first (run_command PIM No).")
@@ -384,8 +386,8 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
         report["ok"] = False
         report["error_detail"] = "TOLMONTE wrote no data file; it may have failed or been stopped."
     report["compensators"] = listing["compensators"]
-    if not listing["compensators"]:
-        report["compensators_note"] = _uncompensated_note(job["solves"])
+    if note := _solves_note(job["solves"], bool(listing["compensators"])):
+        report["compensators_note"] = note
     if job["setup_notes"]:
         report["setup_notes"] = job["setup_notes"]
     if job["nominal_problem"]:

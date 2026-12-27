@@ -103,6 +103,11 @@ def main() -> int:
         # cooke1 has a paraxial image solve, which moves the image in every trial.
         check("... and the image solve that still refocuses is named", "PIM on S6 thickness" in m["compensators_note"]
               and "No compensation" not in m["compensators_note"], m.get("compensators_note"))
+        beside = server.monte_carlo(trials=2, compensators=[server.CompensatorVariable(surface=1, parameter="thickness")])
+        check("... also beside a compensator on another surface", beside["ok"] and beside["compensators"] == ["THI S1"]
+              and "PIM on S6 thickness" in beside.get("compensators_note", ""), beside.get("compensators_note", beside))
+        check("the default compensator replaces the image solve, so there is nothing to name", "compensators_note" not in mc,
+              mc.get("compensators_note"))
         solved = server.monte_carlo(trials=20, compensators=[])
         server.save_snapshot("with-pim", None, True)
         server.run_command("PIM No")
