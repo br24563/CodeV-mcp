@@ -176,12 +176,16 @@ def test_systems_without_a_reverse_are_refused(eng, statement, word):
 def test_the_lens_comes_back_after_codev_stopped_in_the_macro(eng):
     before = eng.fake._lens()
 
+    def gone(*args):
+        raise OSError("(-2147023174, 'The RPC server is unavailable.', None, None)")
+
     def crash(fake):
-        raise OSError("(-2147023170, 'The remote procedure call failed.', None, None)")
+        fake.Command = fake.EvaluateExpression = gone  # nor can the lens be put back in this session
+        gone()
 
     eng.fake.macro_fault = crash
     r = server.reverse_system(discard=True)
-    assert not r["ok"] and "as it was" in r["error_detail"]
+    assert not r["ok"] and "as it was" in r["error_detail"] and "copy" not in r and "differences" not in r, r
     assert eng.fakes[-1]._lens() == before and not list(Path(eng.start_dir).rglob("*.len"))
 
 
