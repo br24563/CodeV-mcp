@@ -736,10 +736,11 @@ def reverse_system(engine: CodeVEngine, discard: bool = False) -> dict:
 
     started = time.monotonic()
     r = engine.with_ops(fn, DEADLINE_S)
-    if not r["ok"] and copy.is_file() and "copy" not in r:  # CODE V hung or stopped, and the lens went with it
+    if not r["ok"] and copy.is_file() and (r.get("session_restarted") or "copy" not in r):  # CODE V stopped, and the lens is gone
         back = engine.with_ops(lambda ops: {"problem": snapshots.put_back(ops, copy, own)})
         if back["ok"] and not back["problem"]:
             copy.unlink(missing_ok=True)
+            r = {k: v for k, v in r.items() if k not in ("copy", "differences")}
             r["error_detail"] = (f"CODE V stopped while its macro was reversing the lens, after {time.monotonic() - started:.0f} s. "
                                  "It was started again, and the lens is as it was before the call.")
     return snapshots.name_copy(r, copy)

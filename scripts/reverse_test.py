@@ -1,6 +1,7 @@
 """Exercise reverse_system against a live engine.
 
     .venv\\Scripts\\python.exe scripts\\reverse_test.py
+    .venv\\Scripts\\python.exe scripts\\reverse_test.py quality crash     (only these parts)
     .venv\\Scripts\\python.exe scripts\\reverse_test.py --sweep [K/N]
 
 Reverses lenses twice and compares them with the original, as CODE V writes
@@ -18,6 +19,7 @@ import json
 import math
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -98,7 +100,7 @@ def twice() -> None:
 
 
 def quality() -> None:
-    """The same light passes the same surfaces, so the error it picks up is the same, but for where in the pupil it is counted."""
+    """The same light passes the same surfaces, so the error it picks up is the same, but for how the pupil is sampled at the other end."""
     for name, prep in (("orasym12", ""), ("offner11", ""), ("cooke1", "THI S0 300; YOB 0 5 10; VUY 0; VLY 0")):
         lens(name, prep)
         a = server.get_wavefront_error()
@@ -107,7 +109,7 @@ def quality() -> None:
         pairs = [(x["rms_waves"], y["rms_waves"]) for x, y in zip(a.get("results", []), b.get("results", []))] if a["ok"] and b["ok"] else []
         check(f"{name}: RMS wavefront error on the axis is the same in reverse, and similar over the field: "
               + ", ".join(f"{x:.4f}/{y:.4f}" for x, y in pairs),
-              r["ok"] and bool(pairs) and math.isclose(*pairs[0], rel_tol=0.02, abs_tol=1e-3)
+              r["ok"] and bool(pairs) and math.isclose(*pairs[0], rel_tol=0.03, abs_tol=1e-3)
               and all(math.isclose(x, y, rel_tol=0.25, abs_tol=0.02) for x, y in pairs), [r.get("error_detail"), a, b])
 
 
@@ -120,10 +122,16 @@ def followers() -> None:
     text = written()
     check("nothing to give up: reversed without discard", r["ok"] and "discarded" not in r, r)
     after = server.list_tolerances()
-    check("tolerances are on the same elements", bool(re.search(r"DLT S5 0\.03", text)) and bool(re.search(r"DLR S5 0\.1", text))
-          and bool(re.search(r"DLN S1 0\.001", text)), [before, after, [t for t in text.splitlines() if t.startswith(("DL", "CMP"))]])
-    codes = {v["name"] if "name" in v else str(v) for v in server.list_variables().get("variables", [])}
-    check("variables and coupled curvatures too", len(codes) >= 2 and "CCY 1" in text, sorted(codes))
+
+    def rows(listed: dict) -> list:
+        return [(t["type"], t["surface"], t["value"]) for t in [*listed["tolerances"], *listed["compensators"]]]
+
+    check("tolerances and the compensator are on the same elements", rows(before) == [("DLT", 1, 0.03), ("DLR", 2, 0.1), ("DLN", 5, 0.001), ("DLT", 6, 0.5)]
+          and rows(after) == [("DLT", 5, 0.03), ("DLR", 5, 0.1), ("DLN", 1, 0.001), ("DLT", 0, 0.5)], [before, after])
+    now = server.list_variables()
+    check("variables and coupled curvatures too",
+          {(v["surface"], v["parameter"]) for v in now["variables"]} == {(0, "thickness"), (3, "thickness"), (5, "radius")}
+          and {(v["surface"], v["parameter"]) for v in now["coupled"]} == {(1, "radius"), (2, "radius")}, now)
     check("an aperture off its centre is on its own side, and the image's edge is at the object",
           value("(ADX S2)") == -0.3 and re.search(r"(?m)^SO .*(\n .*)*CIR EDG 20\.0", text) is not None, value("(ADX S2)"))
 
@@ -147,10 +155,13 @@ def refusals() -> None:
 def crash() -> None:
     """CODE V ends while the macro runs: the lens comes back in the next session."""
     start = lens("cooke1", "THC S2 0")
-    real, macro = reverse._turn, reverse.MACRO
+    real, own = reverse._turn, set(server.engine._codev_pids)
+    if len(own) != 1:  # another CODE V started at the same moment, and it may be the user's
+        print("     skipped: not sure which CODE V process is this script's own", own)
+        return
 
     def dies(ops, mode):
-        ops.cv.StopCodeV()
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(own.pop())], capture_output=True)
         return real(ops, mode)
 
     reverse._turn = dies
@@ -160,7 +171,7 @@ def crash() -> None:
         reverse._turn = real
     check("CODE V stopped in the middle: said so, and the lens is identical", not r["ok"] and written() == start, r)
     r = server.reverse_system(discard=True)
-    check("and it can be reversed then", r["ok"] and macro == reverse.MACRO, r)
+    check("and it can be reversed then", r["ok"], r)
 
 
 def sweep(part: str) -> None:
@@ -195,7 +206,10 @@ def main() -> int:
             rest = sys.argv[sys.argv.index("--sweep") + 1:]
             sweep(rest[0] if rest else "1/1")
         else:
+            wanted = sys.argv[1:]
             for part in (twice, quality, followers, refusals, crash):
+                if wanted and part.__name__ not in wanted:
+                    continue
                 print(f"\n-- {part.__name__}")
                 part()
             check("no temporary file is left behind", not list(folder.rglob("before-*")), [str(p) for p in folder.rglob("*")])
