@@ -302,7 +302,7 @@ def _new_kind(ops: Ops, now: Surface, kind: str | None, given: dict[str, float],
             raise _Refused("The object is at infinity, so a surface cannot return to it.")
     if kind == "bend" and str(ops.eva(f"(RMD S{s} Z1)")).strip() == "REFR":
         raise _Refused(f"Surface {s} does not reflect. A bend turns the axis after the surface as a mirror would, away from "
-                       f"the rays here. Make it a mirror first (RMD S{s} REFL, with run_command), or use another kind.")
+                       f"the rays here. Make it a mirror first (set_surface with mirror true), or use another kind.")
     return terms.KINDS[kind]
 
 

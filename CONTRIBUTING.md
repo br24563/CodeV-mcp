@@ -79,7 +79,7 @@ change before opening a pull request, and say which you ran. All but
 |---|---|
 | `reference_test` | The reference data against published glass values (no licence) |
 | `smoke_test` | Drives CODE V directly |
-| `edit_test` | Every edit tool on a sample lens, including a short optimization that must move the variables and nothing else. `list_variables` against CODE V's own list, on aspheric, grating, zoomed and other kinds of variable |
+| `edit_test` | Every edit tool on a sample lens, a fold mirror that must leave the image as it was, including a short optimization that must move the variables and nothing else. `list_variables` against CODE V's own list, on aspheric, grating, zoomed and other kinds of variable |
 | `field_test` | Distortion and field curves against CODE V's own FIE listing, including the sign convention |
 | `idle_test` | The idle timeout with a 4-second limit: release, restore with edits and variables intact, recorded requirements still found, no release during a long command |
 | `snapshot_test` | Saves, wrecks and restores a lens; a restore that does not match its fingerprint is reported |

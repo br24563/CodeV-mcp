@@ -90,6 +90,14 @@ def glass_name(ops: Ops, n: str) -> str:
     return f"{name}_{catalog}" if catalog and catalog != "PRIVATE" else name
 
 
+MIRROR = {"REFR": False, "REFL": True}  # CODE V's refract mode (RMD); TIR and TIRO, by total internal reflection, keep their names
+
+
+def _mirror(ops: Ops, s: int, zoom: int = 1) -> bool | str:
+    mode = str(ops.eva(f"(RMD {_name(ops, s)} Z{zoom})")).strip()
+    return MIRROR.get(mode, mode)
+
+
 def _surface_state(ops: Ops, s: int) -> dict:
     n = _name(ops, s)
     return {
@@ -97,6 +105,7 @@ def _surface_state(ops: Ops, s: int) -> dict:
         "radius": ops.eva(f"(RDY {n})"),
         "thickness": ops.eva(f"(THI {n})"),
         "glass": glass_name(ops, n),
+        **({"mirror": _mirror(ops, s)} if 0 < s < _last(ops) else {}),
         "clear_aperture": _clear_aperture(ops, n),
         # No semi-diameter here: SD needs a ray trace, which fails (with
         # errors) on intermediate lenses an edit can produce.
@@ -189,6 +198,46 @@ def _describe_code(value: str | None) -> str:
 # -- tools ----------------------------------------------------------------------
 
 
+def _cannot_be_mirror(ops: Ops, s: int, mirror: bool, glass: str | None) -> str | None:
+    if s in (0, _last(ops)):
+        return f"The {'image' if s else 'object'} surface cannot be a mirror. Insert a surface for it."
+    if mirror and glass is not None:
+        return ("Light stays in the same medium after a mirror, so it has no glass of its own: CODE V gives it the glass "
+                "before it. Leave out glass.")
+    if len({_mirror(ops, s, z) for z in range(1, int(ops.cv.ZoomCount) + 1)}) > 1:
+        return (f"Surface {s} reflects in some zoom positions only, and this would set it at all of them. Use run_command "
+                f"(ZOO RMD S{s} ...).")
+    return None
+
+
+def _thickness_signs(ops: Ops, surface: int, changed: bool) -> dict[str, Any]:
+    """Which way light runs after ``surface``, and the thicknesses from there on that go against it.
+
+    A defocus on the image can rightly have either sign, so it is named only if
+    the light at the image was ``changed`` to run the other way.
+    """
+    zooms, sign, first, against = range(1, int(ops.cv.ZoomCount) + 1), 1, 1, []
+    for s in range(1, _last(ops)):
+        if _mirror(ops, s) is not False:
+            sign = -sign
+        if s == surface:
+            first = sign
+        if s >= surface and any(sign * ops.eva(f"(THI S{s} Z{z})") < 0 for z in zooms):
+            against.append(s)
+    note = ("Thicknesses are measured along +z, and light runs along -z after an odd number of mirrors: thicknesses are then "
+            "normally negative, until the next mirror, also after a bend. Radii keep their meaning: positive has its centre "
+            "of curvature toward +z.")
+    if against:
+        note += (f" The thicknesses after surfaces {against} have the other sign, and were not changed: enter them with the "
+                 "sign turned, unless the light is meant to be virtual there. One held by a solve follows by itself.")
+    out: dict[str, Any] = {"after_this_surface": "negative" if first < 0 else "positive", "check_surfaces": against}
+    if changed and (defocus := ops.eva("(THI SI)")):
+        out["image_defocus"] = defocus
+        note += (f" The image surface's own thickness, a defocus of {defocus:.6g}, is measured along +z too: turn its sign to "
+                 "keep the same focus.")
+    return {**out, "note": note}
+
+
 def set_surface(
     engine: CodeVEngine,
     surface: int,
@@ -197,7 +246,11 @@ def set_surface(
     glass: str | None,
     clear_aperture: float | None,
     release_solves: bool,
+    mirror: bool | None = None,
 ) -> dict:
+    if glass is not None and glass.strip().upper() in ("REFL", "REFR"):
+        return {"ok": False, "surface": surface, "failed_field": "glass", "error_detail":
+                "A mirror is not a glass. Use mirror: true, or mirror: false to refract again."}
     if glass is not None and (problem := glass_error(glass)):
         return {"ok": False, "surface": surface, "failed_field": "glass", "error_detail": problem}
 
@@ -217,6 +270,24 @@ def set_surface(
                 "before": before,
                 "after": _surface_state(ops, surface),
             }
+
+        about_mirror: dict[str, Any] = {}
+        changes = mirror is not None and before.get("mirror") is not mirror
+        if mirror is not None:  # first, as it can change the glass
+            if problem := _cannot_be_mirror(ops, surface, mirror, glass):
+                return fail("mirror", problem)
+            r = ops.cmd(f"RMD {n} {'REFL' if mirror else 'REFR'}") if changes else {"errors": []}
+            got = {_mirror(ops, surface, z) for z in range(1, int(ops.cv.ZoomCount) + 1)}
+            if r["errors"] or got != {mirror}:
+                return fail("mirror", f"Surface {surface} still {'refracts' if mirror else 'reflects'}. A glass that follows a "
+                            f"pickup keeps it so: delete the pickup first (DEL PIK GLA S{surface}, with run_command).",
+                            codev_errors=r["errors"])
+            applied.append({"field": "mirror", "from": before["mirror"], "to": mirror})
+            if (now := glass_name(ops, n)) != before["glass"]:
+                applied.append({"field": "glass", "from": before["glass"], "to": now, "because": "mirror"})
+            elif not mirror and changes and glass is None:
+                about_mirror["glass_note"] = (f"The space after surface {surface} still holds {now or 'air'}, the medium of the "
+                                              "mirror. A glass it had before it became one does not come back: give glass.")
 
         if thickness is not None:
             solve = before["thickness_solve"]
@@ -278,6 +349,8 @@ def set_surface(
             "before": before,
             "after": _surface_state(ops, surface),
             "first_order": _first_order(ops),
+            **about_mirror,
+            **({"thickness_signs": _thickness_signs(ops, surface, changes)} if mirror is not None else {}),
         }
 
     return engine.with_ops(fn)

@@ -272,7 +272,7 @@ class FakeCodeV:
             value = ""
         elif e.startswith("RMSSPOT("):
             value = 0.01
-        elif m := re.fullmatch(r"\((RMD|SD) (S\w+) Z\d+\)", e):
+        elif (m := re.fullmatch(r"\((RMD|SD) (S\w+) Z\d+\)", e)) or (m := re.fullmatch(r"\((RMD) (S\w+)\)", e)):
             value = self.surfaces[self._surface(m.group(2))].get(m.group(1).lower(), {"RMD": "REFR", "SD": 5.0}[m.group(1)])
         elif m := re.fullmatch(r"\((MAP|ET) (S\w+) Z\d+\)", e):
             value = self._map(m.group(2)) if m.group(1) == "MAP" else self._et(self._surface(m.group(2)))
@@ -394,7 +394,18 @@ class FakeCodeV:
             self.surfaces[self._surface(m.group(1))]["thi"] = float(m.group(2))
             return "Command End:\r\n"
         if m := re.fullmatch(r"GLA (S\w+) (\S+)", up):
-            return self._enter_glass(self.surfaces[self._surface(m.group(1))], m.group(2))
+            s = self.surfaces[self._surface(m.group(1))]
+            if s.get("rmd") == "REFL":  # a mirror has the medium before it on both sides
+                s["rmd"] = "REFR"
+                self._events.OnCodeVWarning("Warning: RMD has been changed to REFR")
+            return self._enter_glass(s, m.group(2))
+        if m := re.fullmatch(r"RMD (S\w+) (REFL|REFR)", up):
+            k = self._surface(m.group(1))
+            if not self.surfaces[k].get("glass_pickup"):  # else ignored without a word
+                self.surfaces[k]["rmd"] = m.group(2)
+                if m.group(2) == "REFL":
+                    self.surfaces[k].update({key: self.surfaces[k - 1].get(key, "") for key in ("gla", "cat")})
+            return "Command End:\r\n"
         if up.startswith("SAV "):
             # Write the file, as CODE V does, so snapshot code can see it.
             path = text.strip()[4:].strip().strip('"')
