@@ -320,9 +320,14 @@ impossible to make as designed.
 - The default limits are shop rules of thumb, not facts about your supplier.
   Give your supplier's instead. A lens beyond a rule of thumb gets the verdict
   "review"; "fail" is for what cannot be made at all or breaks a limit you gave.
-- Mirrors, tilted, decentered or non-rotational surfaces, cemented interfaces,
-  and model, private and gradient glasses are listed as not judged, and a lens
-  with any of them never gets a pass.
+- Cemented elements are judged one by one, like any other. Where two separate
+  surfaces are cemented, with a layer thinner than 0.1 mm or nothing between
+  them, their radii must match. The cement itself, and stress between glasses
+  that expand differently, are not covered.
+- Mirrors, tilted, decentered or non-rotational surfaces, and model, private
+  and gradient glasses are listed as not judged. The verdict is about the rest:
+  "pass_where_judged" when nothing there is beyond a limit. Only a lens that was
+  judged throughout gets a "pass".
 
 **Requirements.** `set_requirements` records what a lens must achieve, once:
 each entry is a target with a tolerance, a minimum or a maximum, for all fields
