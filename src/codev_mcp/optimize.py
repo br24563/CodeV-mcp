@@ -50,14 +50,18 @@ def build_command(
     cycles: int,
     min_improvement: float | None = None,
     weights: list[list[float]] | None = None,
+    search_minutes: float | None = None,
 ) -> tuple[str, list[dict]]:
     """The AUT command and a normalised list of the constraints it contains.
 
     ``weights`` has one weight per zoom position and field, and takes the place of ``field_weights``.
+    ``search_minutes`` makes it a Global Synthesis run (search.py), and ``cycles`` the most for each solution.
     """
     if not 1 <= int(cycles) <= 500:
         raise ValueError("cycles must be 1..500.")
     parts = ["AUT", f"MXC {int(cycles)}"]
+    if search_minutes is not None:
+        parts += ["GS Yes", f"TIM {float(search_minutes):.12g}"]
     if min_improvement is not None:
         if not 0 <= float(min_improvement) < 1:
             raise ValueError("min_improvement is a fraction per cycle, 0 to below 1 (CODE V's default is 0.05).")

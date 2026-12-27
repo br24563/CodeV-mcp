@@ -99,3 +99,46 @@ def test_an_overwrite_leaves_only_the_new_file(eng):
     assert snapshots.save_snapshot(eng, "one", "second", True)["ok"]
     assert [p.name for p in (Path(eng.start_dir) / "snapshots").glob("one*")] == ["one.len"]
     assert snapshots.list_snapshots(eng)["snapshots"][0]["note"] == "second"
+
+
+def _named(engine, *labels):
+    engine.start()
+    for label in labels:
+        assert snapshots.save_snapshot(engine, label, None, False)["ok"]
+
+
+def test_a_pattern_deletes_every_snapshot_it_names(make_engine):
+    engine, _ = make_engine()
+    _named(engine, "search-1-01", "search-1-02", "search-10-01", "baseline")
+    r = snapshots.delete_snapshot(engine, "search-1-*")
+    assert r["ok"] and r["deleted"] == ["search-1-01", "search-1-02"]
+    assert [s["label"] for s in snapshots.list_snapshots(engine)["snapshots"]] == ["search-10-01", "baseline"]
+    assert snapshots.delete_snapshot(engine, "search-1-*")["ok"] is False
+
+
+@pytest.mark.parametrize("pattern", ["*", "a*b", "**"])
+def test_a_pattern_needs_a_beginning_and_ends_with_its_star(make_engine, pattern):
+    engine, _ = make_engine()
+    _named(engine, "baseline")
+    assert snapshots.delete_snapshot(engine, pattern)["ok"] is False
+    assert len(snapshots.list_snapshots(engine)["snapshots"]) == 1
+
+
+def test_labels_can_be_given_as_a_pattern(make_engine):
+    engine, _ = make_engine()
+    _named(engine, "s-02", "s-01", "other")
+    assert snapshots.expand(engine, ["other", "s-*"]) == ["other", "s-01", "s-02"]
+    assert snapshots.expand(engine, ["s-01", "s-*"]) == ["s-01", "s-02"]
+    with pytest.raises(ValueError, match="x-"):
+        snapshots.expand(engine, ["x-*"])
+
+
+def test_a_lens_file_from_elsewhere_becomes_a_snapshot(make_engine, tmp_path):
+    engine, factory = make_engine()
+    engine.start()
+    factory.last.real_files = True
+    found = tmp_path / "s1.len"
+    r = engine.with_ops(lambda ops: {"fp": snapshots.fingerprint(ops), "saved": ops.cmd(f'sav "{found}"')})
+    snapshots.adopt(engine, "search-1-01", found, r["fp"], "from a search")
+    assert found.is_file()  # copied, not moved
+    assert snapshots.restore_snapshot(engine, "search-1-01")["ok"]
