@@ -492,25 +492,26 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
             s, param, at = int(ch["surface"]), ch["parameter"], ch.get("zooms")
             if ch["vary"] and param in ("radius", "thickness"):
                 kind = "CUY" if param == "radius" else "THI"
-                solve = _solve(ops, kind, s)
+                solve, held = _solve(ops, kind, s), at
                 if count > 1 and param == "thickness":
                     held = [z for z in zooms.solved(ops, zoomed, s, solve) if z in (at or range(1, count + 1))]
                     solve = (solve or ("PIM" if s else "RED")) if held else ""
                 if solve:
-                    conflicts.append({"surface": s, "parameter": param, "solve": solve, "kind": kind, "zooms": at})
+                    conflicts.append({"surface": s, "parameter": param, "solve": solve, "kind": kind,
+                                      **({"zooms": held} if at else {})})
         if conflicts and not release_solves:
             return {
                 "ok": False,
                 "error_detail": "Some of these values are held by solves; varying them would delete "
                 "the solve. Nothing was changed. Pass release_solves to remove the solves and proceed.",
-                "solve_conflicts": [{k: c[k] for k in ("surface", "parameter", "solve")} for c in conflicts],
+                "solve_conflicts": [{k: c[k] for k in ("surface", "parameter", "solve", "zooms") if k in c} for c in conflicts],
             }
         return snapshots.attempt(ops, copy, lambda: apply(ops, commands, places, conflicts))
 
     def apply(ops: Ops, commands: list[tuple], places: dict[tuple, terms.Place], conflicts: list[dict]) -> dict:
         notes: list[str] = []
         for c in conflicts:
-            if c["zooms"]:  # CODE V ends the solve there itself, and leaves it at the other positions
+            if c.get("zooms"):  # CODE V ends the solve there itself, and leaves it at the other positions
                 notes.append(f"Removed solve {c['solve']} on surface {c['surface']} {c['parameter']} at zoom position "
                              f"{', '.join(map(str, c['zooms']))}.")
                 continue

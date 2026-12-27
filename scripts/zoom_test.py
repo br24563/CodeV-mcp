@@ -3,12 +3,16 @@
     .venv\\Scripts\\python.exe scripts\\zoom_test.py [PART ...]
     .venv\\Scripts\\python.exe scripts\\zoom_test.py --sweep [K/N]
 
-Parts, all of them by default: build (a zoom made from the Cooke triplet, edited
-and taken back), surfaces and system (every kind of value zoomed, changed at one
-position and made the same again), refusals (no other tool overwrites a zoomed value),
-optimize (a different focal length at each position, weights, variables at
-chosen positions). Each takes a CODE V licence seat for less than a minute, and
-they can run side by side if they do not start at the same moment.
+Parts, all of them by default:
+  build       a zoom made from the Cooke triplet, edited and taken back
+  surfaces    every kind of value on a surface zoomed, changed at one position
+              and made the same again
+  system      the same for fields, wavelengths, aperture, stop, glass and solve
+  refusals    no other tool overwrites a zoomed value
+  optimize    a focal length for each position, weights, variables at some
+  varied      the other kinds of variable at one position
+Each takes a CODE V licence seat for about a minute. They can run side by side
+if they do not start at the same moment.
 
 --sweep compares what is read of every sample lens that is zoomed with CODE V's
 own listing and database, and edits each and takes it back. For the others it
@@ -118,6 +122,7 @@ def build() -> None:
     lens = written()
     shown = {z: server.plot("layout", zoom=z)[0] for z in (None, 2)}
     check("a layout of every position, or of one, and the lens identical", [len(p["images"]) for p in shown.values()] == [3, 1]
+          and [i["zoom"] for i in server.plot("mtf")[0]["images"]] == [1, 2, 3]
           and not server.plot("layout", zoom=4)[0]["ok"] and written() == lens, shown)
     r = zoom(changes=[{"parameter": "thickness", "surface": 2, "value": 6.5, "position": 2}])
     check("one position changes and the others stay", r["ok"] and zoomed()[("thickness", 2)] == [5.0, 6.5, 7.0], r)
@@ -364,6 +369,38 @@ def optimize() -> None:
     check("a wrong number of weights changes nothing", not r["ok"] and "3" in r["error_detail"] and written() == before, r)
 
 
+def varied() -> None:
+    """Every other kind of variable at one position, and a finite object with its NA."""
+    triplet(3)
+    server.set_asphere(5, shape="even_asphere", conic=0.0)
+    server.set_asphere(6, shape="odd_asphere")
+    server.set_decenter(3, kind="decenter_and_return", tilt_alpha=0.0)
+    kinds = [("conic", 5), ("r^6", 5), ("r^4", 6), ("tilt_alpha", 3), ("radius", 1)]
+    r = zoom(changes=[{"parameter": p, "surface": s, "values": [21.0, 22.0, 23.0] if p == "radius" else [0.0, 0.0, 0.0]} for p, s in kinds]
+             + [{"parameter": "glass", "surface": 1, "values": ["SK16_SCHOTT", "NBK7_SCHOTT", "SK16_SCHOTT"]}])
+    check("asphere, tilt, radius and glass zoomed", r["ok"], r)
+    for parameter, surface in [*kinds, ("glass", 1)]:
+        r = vary([{"surface": surface, "parameter": parameter, "vary": True, "zooms": [2]}])
+        found = [v for v in server.list_variables()["variables"] if v.get("surface") == surface
+                 and parameter in (v.get("name"), v["parameter"])]
+        check(f"{parameter} varies at position 2 only", r["ok"] and [v.get("zooms") for v in found] == [[2]], [r, found])
+    r = vary([{"surface": 1, "parameter": "glass", "vary": False, "zooms": [2]}])
+    check("a glass frozen again there", r["ok"], r)
+    before = {k: v[:] for k, v in zoomed().items()}
+    r = aut(constraints=[{"quantity": "EFL", "qualifiers": "Z2", "equals": 55}], cycles=3)
+    now = zoomed()
+    check("only position 2 of each moves", r["ok"] and all(
+        now[k][1] != before[k][1] and now[k][::2] == before[k][::2] for k in [("conic", 5), ("r^6", 5), ("r^4", 6), ("radius", 1)]),
+        [r.get("error_detail"), before, now])
+
+    server.open_lens("cv_lens:movie")
+    server.set_zoom(positions=1)
+    server.set_surface(0, thickness=500.0)
+    server.set_aperture("nao", 0.005)
+    r = zoom(positions=2, changes=[{"parameter": "nao", "values": [0.005, 0.004]}])
+    check("a numerical aperture at the object for each position", r["ok"] and zoomed()[("nao", 0)] == [0.005, 0.004], r)
+
+
 # -- every sample lens ------------------------------------------------------------
 
 LISTED = {"RDY": ("radius", "surface"), "THI": ("thickness", "surface"), "CIR": ("clear_aperture", "surface"), "ADE": ("tilt_alpha", "surface"),
@@ -439,7 +476,7 @@ def main() -> int:
             rest = sys.argv[sys.argv.index("--sweep") + 1:]
             sweep(rest[0] if rest else "1/1")
         else:
-            parts = {f.__name__: f for f in (build, surfaces, system, refusals, optimize)}
+            parts = {f.__name__: f for f in (build, surfaces, system, refusals, optimize, varied)}
             for name in sys.argv[1:] or parts:
                 print(f"\n-- {name}")
                 parts[name]()
