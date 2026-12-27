@@ -242,7 +242,7 @@ def _light(ops: Ops, zoom: int, last: int) -> _Light:
 
 
 def _settle(ops: Ops) -> None:
-    """After a ray that failed: CODE V can say why with the call after it, which must not be one that matters."""
+    """After a ray: CODE V can hand over what it has to say with the call after it, which must not be one that matters."""
     ops.soft(lambda: ops.eva("(STO)"))
 
 
@@ -567,6 +567,7 @@ def _check_rays(ops: Ops, was: _Lens, mode: str) -> dict[str, Any]:
         slopes = _back(r, turn)
         at = [turn[i] * r.image[i] + slopes[i] * (distance - turn[2] * r.image[2]) for i in (0, 1)]  # on the plane at surface 1
         failed, errors, _ = ops.soft(lambda: float(ops.cv.RAYSIN(r.zoom, light.reference, *at, *slopes)))
+        _settle(ops)  # it can get through and leave an error all the same; whether it is the old ray is seen below
         if failed or errors:
             raise CodeVError(f"{_name(was, r)} does not get back through the reversed lens{_gradient(was.text)}")
         worst = max(worst, _compare(ops, was, r, turn))

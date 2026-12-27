@@ -217,6 +217,27 @@ def test_a_gradient_index_is_named_as_the_likely_reason(eng):
     assert "gradient-index material" in refused(eng)
 
 
+def test_what_codev_says_late_about_a_ray_that_got_through_does_not_matter(eng):
+    """RAYSIN can succeed, and CODE V still hand over an error of its own with the call after it."""
+    fake, late = eng.fake, []
+    launch, evaluate, command = fake.RAYSIN, fake.EvaluateExpression, fake.Command
+
+    def raysin(*ray):
+        failed = launch(*ray)
+        late.append("Error: Ray missed surface   5 for zoom position  1")
+        return failed
+
+    def after(call):
+        def run(text):
+            if late:
+                fake._events.OnCodeVError(late.pop())
+            return call(text)
+        return run
+
+    fake.RAYSIN, fake.EvaluateExpression, fake.Command = raysin, after(evaluate), after(command)
+    assert turned()["verified"]["rays_compared"] == 10
+
+
 def test_edge_rays_that_no_longer_get_through_are_named(eng):
     real = eng.fake._light_item
 
