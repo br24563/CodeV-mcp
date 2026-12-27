@@ -112,6 +112,9 @@ SCRIPT = [
     ("insert_surface", {"at": 2}, None),
     ("delete_surface", {"surface": 2}, None),
     ("set_stop", {"surface": 2}, None),
+    ("reverse_system", {}, False),  # the fake cannot write its lens here
+    ("get_mtf_through_focus", {"frequencies": [20.0], "steps": 1}, False),
+    ("get_mtf_through_focus", {"frequencies": [20.0], "steps": 5}, None),
     ("list_requirements", {}, True),
     ("check_requirements", {}, False),  # none recorded
     ("set_requirements", {}, False),  # nothing to do

@@ -259,6 +259,35 @@ surface, all or nothing: if any part fails, the lens is put back.
 - The result gives the sag at the edge of the clear aperture, and where the next
   surface went, so that a wrong sign or power shows up at once.
 
+**Reversing a system.** `reverse_system` runs CODE V's own reverse macro, then
+corrects and checks it, because the macro drops solves and pickups without a
+word, turns default apertures into real ones and sets another aperture.
+
+- The light cone is kept: the new aperture is the NA the lens had at its image,
+  the new fields are the points that the chief rays reached there, and
+  vignetting has the edge rays meet the stop where they did. An object at
+  infinity becomes an image at infinity, and the reverse.
+- It is proved, not assumed. The reference rays of every field and zoom position
+  are sent back and must meet every surface where they did, and every statement
+  of the lens (aspheres, glasses, apertures, variables, couplings, tolerances)
+  must be there again on its surface. If not, the lens is put back and the
+  answer says what is in the way.
+- Solves and pickups cannot be taken over, because their meaning follows the
+  light. They are listed, and go only with `discard`, their values staying.
+- Refused, among others: non-sequential parts, lens arrays, gradient indices
+  that vary along the axis, and most systems with tilts that differ by zoom
+  position.
+
+**Focus and object space.**
+
+- Focus shifts are in lens units from where the image (or object) is now.
+  Positive is away from the lens, for both, also behind a mirror.
+- With an object-space frequency, each field and azimuth has its own
+  magnification, from real chief rays close to that field. The paraxial one is
+  given too. At 5% distortion they differ enough to change the MTF.
+- Depth of field moves the object and refocuses nothing; the aperture stop keeps
+  its size.
+
 **Snapshots.** Snapshots are `.len` files with a fingerprint of each lens:
 title, EFL, stop, counts, and every surface's radius, thickness and glass. A
 restore counts as successful only if the restored lens matches its
@@ -363,17 +392,19 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
 | `set_asphere` | Make a surface a conic, an even or odd asphere, a Forbes Qbfs or Qcon, or a sphere again; set its conic and coefficients. Confirmed by read-back, with the sag |
 | `set_decenter` | Decenter and tilt a surface, and choose what follows it: basic, decenter-and-return, bend (fold mirror), reverse, return. Confirmed by read-back, with the next surface's position |
+| `reverse_system` | Turn the whole system end for end with CODE V's macro, keeping the light cone: aperture, fields, vignetting, stop and wavelengths before and after. Every statement and every reference ray is checked against the original; otherwise the lens is put back |
 | `replace_glass` | Change one glass for another on several surfaces in one call, by surface numbers or wherever the old glass is; confirmed by read-back, all or nothing |
 | `set_variables` / `list_variables` | Vary or freeze radii, thicknesses, glasses, conics, aspheric coefficients, decenters and tilts, all or nothing; list every variable (grating and per-zoom ones too), couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error per field, nominal or best focus, with Strehl from the PSF and (where valid) the Maréchal estimate |
 | `get_field_aberrations` | Distortion, sagittal and tangential field curves and astigmatism every 10% of the field |
-| `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 (radial) and 90 (tangential) |
+| `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 (radial) and 90 (tangential). Frequencies at the image, or at the object of a finite-conjugate system, converted with the real magnification at each field, which every row gives |
+| `get_mtf_through_focus` | MTF over a range of focus: best focus per field, the best compromise over the fields, and the depth of focus at a modulation you give; or the depth of field, by moving a finite object. Leaves the lens as it was |
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
-| `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, edge and centre thickness, magnification, MTF, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
+| `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, edge and centre thickness, magnification, MTF (at image or object frequencies), depth of focus, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
 | `check_requirements` | The current lens against its requirements: pass, fail or not checked for each, with the value, the margin and the worst field and zoom position, and an overall verdict |
 | `compare_versions` | Snapshots and the current lens side by side on the same requirements. The session's lens is put back afterwards |
 | `check_manufacturability` | Centre and edge thickness and sag of every element, and the air gaps; what is impossible, beyond a limit or near it, with the margin; clear diameters that grew since a snapshot; what could not be judged |

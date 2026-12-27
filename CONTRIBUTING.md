@@ -86,6 +86,8 @@ change before opening a pull request, and say which you ran. All but
 | `requirements_test` | The spec sheet on the Cooke triplet, a finite-object lens, a finite zoom, a three-mirror system, an afocal lens and two whose values CODE V doubts: each value against the tool it should agree with; pass, fail and not checked; a comparison of snapshots that leaves the lens, variables and tolerances identical; refusal under another title |
 | `manufacturability_test` | Edge thicknesses on the Cooke triplet against a hand calculation, with user and edge apertures, and against what AUT's minimum edge holds; margins, diameters that grew since a snapshot, the spec sheet's thicknesses; glass swaps on the double Gauss and a zoom lens, with a failed one leaving the lens identical. `--sweep` runs the check on every sample lens (`--sweep 1/2` and `2/2` side by side) and lists what it flags |
 | `asphere_test` | `set_asphere` and `set_decenter` by their physics: a parabolic mirror's axial spot, sags against the surface equations worked out in the script, a 45 degree fold mirror, the signs of the tilts. Every type and kind undone leaves the lens identical, and so does every refusal. `optimize` finds the parabola from a sphere. `--sweep` compares the shapes and decenters of every sample lens with CODE V's database and listing (`--sweep 1/2` and `2/2` side by side) |
+| `focus_test` | `get_mtf_through_focus` against `get_mtf` with the image or the object moved by hand, in image and object space; the best focus against its neighbours, the depth against its threshold, the direction on a parabolic mirror; object-space magnifications against chief rays traced in the script; both quantities in the spec sheet. The lens is identical after each. `--sweep` does a short curve on every sample lens (`--sweep 1/2` and `2/2` side by side) |
+| `reverse_test` | `reverse_system` twice on six lenses, against the original; wavefront error in reverse at finite distances; tolerances, variables, couplings and apertures on their surfaces; refusals, and CODE V stopping halfway, that leave the lens identical. `--sweep` reverses every sample lens twice (`--sweep 1/3`, `2/3` and `3/3` side by side) |
 | `plot_test` | Every plot kind, from a deliberately long folder path |
 | `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names, lens notices and the list of variables. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
@@ -180,6 +182,11 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/plots.py`: plots rendered to PNG
 - `src/codev_mcp/analyses.py`: typed analyses (RMSSPOT, RMS_1FLD, PSF_1FLD,
   MTF_1FLD, FIE)
+- `src/codev_mcp/magnification.py`: magnification at each field and azimuth, for
+  frequencies in object space
+- `src/codev_mcp/focus.py`: MTF through focus, depth of focus and of field
+- `src/codev_mcp/reverse.py`: `reverse_system`: CODE V's macro, the corrections
+  and the proof
 - `src/codev_mcp/requirements.py`: spec sheets, i.e. each lens's requirements
   and their files
 - `src/codev_mcp/compliance.py`: measures and judges requirements, and compares

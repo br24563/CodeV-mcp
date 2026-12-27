@@ -44,6 +44,14 @@ _Avoid_: availability code (the catalog's own), status
 What a decentered or tilted surface does to those after it: basic (they follow), decenter-and-return (they do not), bend (they follow the reflected axis), reverse (undoes a basic one) or return (back in line with an earlier surface).
 _Avoid_: decenter type, and "return" for decenter-and-return
 
+**Focus shift**:
+How far the image surface, or the object, is moved from where it is now, positive away from the lens. The **Depth of focus** is the range of it, for the image, over which the MTF stays at or above a threshold; for the object it is the depth of field.
+_Avoid_: defocus (CODE V's own value on the image surface), DOF
+
+**Object-space frequency**:
+A spatial frequency measured on the object. The image frequency is it divided by the real magnification at that field and azimuth.
+_Avoid_: object frequency (for the image frequency of an object), paraxial conversion
+
 **Not checked**:
 The state of a **Requirement** that could not be measured, or whose value is flagged unreliable. Never a pass.
 _Avoid_: skipped, unknown, N/A

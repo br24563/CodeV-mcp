@@ -46,6 +46,22 @@ described in the README's Support section.
   standard, inquiry, discontinued or unknown) that compares across catalogs, and
   `search_glass` can rank by it with `rank_by` (#33).
 
+- **MTF in object space.** `get_mtf` takes `frequency_space: "object"` for
+  frequencies specified at the object of a finite-conjugate system. Each field
+  and azimuth is converted with its own real magnification, and every row gives
+  it with both frequencies. The default is unchanged (#16).
+- **MTF through focus.** `get_mtf_through_focus` gives the best focus of each
+  field, the best compromise over the fields, and the depth of focus at a
+  modulation you give; or the depth of field, by moving a finite object without
+  refocusing. The lens is left as it was.
+- `set_requirements` takes MTF at object-space frequencies, and
+  `depth_of_focus` at a frequency and threshold.
+- **Reversing a system.** `reverse_system` turns a lens end for end with CODE V's
+  macro and keeps the light cone: aperture, fields, vignetting, stop and
+  wavelengths. It corrects what the macro gets wrong, then checks every statement
+  and every reference ray against the original. A lens that does not come
+  through is refused with the reason and left as it was (#17).
+
 ### Changed
 
 - `set_variables` is all or nothing: if one change does not stick, the lens is

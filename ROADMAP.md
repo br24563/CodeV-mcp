@@ -190,7 +190,7 @@ widen the range of lenses. In this order, one at a time:
   one glass swapped on several surfaces in one call (#36).
 - [x] **Aspheres, conics, decenters and tilts**: typed edits with read-back,
   and as variables in `set_variables` and `optimize`.
-- [ ] **MTF through focus and in object space** (#16), and reversing a system
+- [x] **MTF through focus and in object space** (#16), and reversing a system
   with its aperture kept (#17).
 - [ ] **Zoom and multi-configuration editing.**
 - [ ] **Global search**, run unattended, with the candidates ranked by their
