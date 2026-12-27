@@ -247,6 +247,25 @@ restore counts as successful only if the restored lens matches its
 fingerprint. `optimize` and `start_long_command` take a snapshot first, so a
 run that goes wrong can be undone. The newest 20 automatic snapshots are kept.
 
+**Glass swaps.** `replace_glass` changes one glass on several surfaces, all or
+nothing: if one surface does not take the new glass, the lens is put back.
+
+**Manufacturability.** `check_manufacturability` says which elements are hard or
+impossible to make as designed.
+
+- The edge is that of the finished element: both surfaces at its full diameter,
+  a concave one flat outside its clear aperture. The diameter comes from your
+  user or edge apertures, or from the ray footprint where there are none, and
+  the result says which. Nothing is added for mounting.
+- CODE V's own edge thickness `(ET)`, which `optimize`'s `min_edge` holds, takes
+  each surface at its own ray footprint, so it can be larger. Both are given.
+- The default limits are shop rules of thumb, not facts about your supplier.
+  Give your supplier's instead. A lens beyond a rule of thumb gets the verdict
+  "review"; "fail" is for what cannot be made at all or breaks a limit you gave.
+- Mirrors, tilted, decentered or non-rotational surfaces, cemented interfaces,
+  and model, private and gradient glasses are listed as not judged, and a lens
+  with any of them never gets a pass.
+
 **Requirements.** `set_requirements` records what a lens must achieve, once:
 each entry is a target with a tolerance, a minimum or a maximum, for all fields
 and zoom positions or for some. Claude then checks the lens against them after
@@ -324,6 +343,7 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed |
 | `set_fields` / `set_wavelengths` / `set_aperture` | Change them, confirmed by read-back; vignetting is recomputed when fields change |
 | `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
+| `replace_glass` | Change one glass for another on several surfaces in one call, by surface numbers or wherever the old glass is; confirmed by read-back, all or nothing |
 | `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list every variable (aspheric, grating, tilt and per-zoom ones too), couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
@@ -333,9 +353,10 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
-| `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, magnification, MTF, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
+| `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, edge and centre thickness, magnification, MTF, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
 | `check_requirements` | The current lens against its requirements: pass, fail or not checked for each, with the value, the margin and the worst field and zoom position, and an overall verdict |
 | `compare_versions` | Snapshots and the current lens side by side on the same requirements. The session's lens is put back afterwards |
+| `check_manufacturability` | Centre and edge thickness and sag of every element, and the air gaps; what is impossible, beyond a limit or near it, with the margin; clear diameters that grew since a snapshot; what could not be judged |
 | `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights. Reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions. Confirmed by read-back, all or nothing |
@@ -344,8 +365,8 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `build_reference_data` | Build the manual and glass reference data from your install, in the background, with no licence |
 | `reference_status` | Whether the reference data is built, what it holds, and a running build's progress |
 | `search_manual` / `read_manual_page` | Full-text search of the CODE V help, then read a page |
-| `lookup_glass` | nd, Vd, CTE, transmission range, properties and availability for a glass |
-| `search_glass` | Glasses near an (nd, Vd) point, nearest first, discontinued left out by default |
+| `lookup_glass` | nd, Vd, CTE, transmission range, properties and availability for a glass, with a tier that compares across catalogs |
+| `search_glass` | Glasses near an (nd, Vd) point, nearest first or by availability tier, discontinued left out by default |
 
 **About the glass data:**
 
@@ -353,6 +374,9 @@ is also marked `isError`, so clients and their logs show the call as failed.
   C lines. They are used only where they agree with the catalog's six-digit
   glass code; otherwise the code's rounded values are used, and
   `index_source` says which.
+- `availability_tier` puts the catalogs' own availability codes on one scale:
+  `preferred`, `standard`, `inquiry` (made rarely, or on request),
+  `discontinued`, and `unknown` for a code whose meaning is not on it.
 - CTE is reported in ppm/K for the catalog's stated temperature range.
 - Catalog properties stored as 0 mean "not given" and are left out.
 

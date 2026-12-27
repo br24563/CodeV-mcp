@@ -221,6 +221,23 @@ def read_manual_page(page_id: int, offset: int = 0, max_chars: int = 6000) -> di
 # -- glass --------------------------------------------------------------------
 
 
+TIERS = ("preferred", "standard", "inquiry", "unknown", "discontinued")  # in the order that ranking puts them
+# What the availability codes of different catalogs say, in one scale. The wording is matched whole: a phrase that is
+# not here has the tier "unknown", since a word alone can mislead ("not a preferred glass").
+_TIER_WORDING = {
+    "preferred": r"preferred( glass)?|highest frequency melt|high volume production",
+    "standard": r"standard( glass)?|frequent production",
+    "inquiry": r"low frequency melt|((available )?(on|upon|by) )?(special )?(inquiry|request)",
+    "discontinued": r"discontinued\b.*",
+}
+
+
+def availability_tier(meaning: str | None) -> str:
+    """The tier for the meaning CODE V's help gives an availability code; "unknown" if it is not one listed here."""
+    text = " ".join((meaning or "").lower().split()).rstrip(".")
+    return next((tier for tier, wording in _TIER_WORDING.items() if re.fullmatch(wording, text)), "unknown")
+
+
 def _availability(con: sqlite3.Connection) -> dict[str, str]:
     if not _has_table(con, "availability"):
         return {}
@@ -239,6 +256,7 @@ def _glass_row(row: sqlite3.Row, full: bool, avail: dict[str, str]) -> dict:
     }
     if row["availability_code"] in avail:
         out["availability"] = avail[row["availability_code"]]
+    out["availability_tier"] = availability_tier(out.get("availability"))
     if row["replacement"]:
         out["replacement"] = row["replacement"]
     if full:
@@ -293,7 +311,7 @@ def lookup_glass(name: str, catalog: str | None = None) -> dict:
 @_closes_connections
 def search_glass(
     nd: float, vd: float, nd_tolerance: float, vd_tolerance: float,
-    catalogs: list[str] | None, limit: int, include_discontinued: bool = False,
+    catalogs: list[str] | None, limit: int, include_discontinued: bool = False, rank_by: str = "distance",
 ) -> dict:
     con = _connect()
     if con is None or not _has_table(con, "glasses"):
@@ -318,7 +336,10 @@ def search_glass(
     def distance(r: sqlite3.Row) -> float:
         return ((r["nd"] - nd) / nd_tolerance) ** 2 + ((r["vd"] - vd) / vd_tolerance) ** 2
 
-    rows.sort(key=distance)
+    def tier(r: sqlite3.Row) -> int:
+        return TIERS.index(availability_tier(avail.get(r["availability_code"])))
+
+    rows.sort(key=(lambda r: (tier(r), distance(r))) if rank_by == "availability" else distance)
     return {
         "ok": True,
         "target": {"nd": nd, "vd": vd},

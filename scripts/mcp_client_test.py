@@ -97,6 +97,13 @@ async def main() -> int:
             rq = await call("set_requirements", remove=["efl", "distortion"])
             ok &= rq["ok"] and rq["requirements"] == []
 
+            # Manufacturability and a glass swap there and back.
+            mf = await call("check_manufacturability", min_edge=1.0)
+            ok &= mf["ok"] and mf["verdict"] == "fail" and [e["surfaces"] for e in mf["elements"]] == [[1, 2], [3, 4], [5, 6]]
+            rg = await call("replace_glass", old="SK16_SCHOTT", new="NSK16_SCHOTT")
+            ok &= rg["ok"] and [x["surface"] for x in rg["replaced"]] == [1, 5]
+            ok &= (await call("replace_glass", surfaces=[1, 5], new="SK16_SCHOTT"))["ok"]
+
             # Edit tools through the protocol, including the typed changes list.
             ed = await call("set_surface", surface=2, thickness=5.4)
             ok &= ed["ok"] and ed["after"]["thickness"] == 5.4

@@ -6,6 +6,7 @@ licence:
     .venv\\Scripts\\python.exe scripts\\reference_test.py
 """
 
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -50,6 +51,18 @@ def main() -> int:
     sk16 = r.lookup_glass("SK16_SCHOTT")["matches"][0]
     check("SK16_SCHOTT form parsed; replacement NSK16", sk16["replacement"] == "NSK16")
     check("SK16 marked discontinued", "discontinued" in sk16.get("availability", "").lower())
+    check("tiers: SK16 discontinued, NBK7 preferred or standard", sk16["availability_tier"] == "discontinued"
+          and r.lookup_glass("NBK7_SCHOTT")["matches"][0]["availability_tier"] in ("preferred", "standard"))
+    # Counts and code numbers only: the wording of the codes is CODE V's.
+    con = sqlite3.connect(f"file:{r.db_path().as_posix()}?mode=ro", uri=True)
+    meanings = dict(con.execute("SELECT code, meaning FROM availability"))
+    glasses = con.execute("SELECT availability_code, count(*) FROM glasses GROUP BY 1").fetchall()
+    con.close()
+    tiers: dict[str, dict] = {}
+    for code, count in glasses:
+        tiers.setdefault(r.availability_tier(meanings.get(code)), {})[code] = count
+    print("glasses per tier and code:", {t: (sum(c.values()), c) for t, c in tiers.items()})
+    check("some glasses in each tier but inquiry, which few catalogs use", {"preferred", "standard", "discontinued"} <= set(tiers))
     check("unknown glass fails", r.lookup_glass("NOTAGLASS")["ok"] is False)
 
     near = r.search_glass(1.5168, 64.17, 0.005, 1.0, None, 50)

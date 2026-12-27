@@ -184,7 +184,7 @@ widen the range of lenses. In this order, one at a time:
 - [x] **Spec sheet.** Record a lens's requirements once (first-order data,
   image quality per field, distortion, packaging), check any version of the
   lens against them with pass or fail and the margin, and compare snapshots.
-- [ ] **Manufacturability check.** Edge and centre thickness, sag at the clear
+- [x] **Manufacturability check.** Edge and centre thickness, sag at the clear
   aperture, margins above the limits, diameter growth against a snapshot
   (#31); glass availability in tiers that compare across catalogues (#33);
   one glass swapped on several surfaces in one call (#36).

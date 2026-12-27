@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import Path
 from typing import Any
 
-from codev_mcp import variables
+from codev_mcp import snapshots, variables
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 from codev_mcp.inputs import glass_error
 from codev_mcp.variables import PARAMETER_CODES
@@ -281,6 +282,91 @@ def set_surface(
         }
 
     return engine.with_ops(fn)
+
+
+def replace_glass(engine: CodeVEngine, new: str, surfaces: list[int] | None, old: str | None) -> dict:
+    """One glass on several surfaces, given by number or by the glass they have now. All or nothing."""
+    if bool(surfaces) == bool((old or "").strip()):
+        return {"ok": False, "error_detail": "Give surfaces or old (the glass to replace)" + (
+            ", not both." if surfaces else ".")}
+    if problem := next((p for p in map(glass_error, filter(None, (new, old))) if p), None):
+        return {"ok": False, "error_detail": problem}
+    if new.strip().upper() in ("", "AIR"):
+        return {"ok": False, "error_detail": "AIR would remove the elements. Use set_surface for that, one at a time."}
+    folder = Path(engine.start_dir) / "snapshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = snapshots.work_copy(folder, "before-glass-change")
+
+    def glasses(ops: Ops) -> list[str]:
+        return [glass_name(ops, _name(ops, s)) if s else "" for s in range(_last(ops))]
+
+    def fn(ops: Ops) -> dict:
+        def about() -> dict:  # a value it cannot give is no failure of the change
+            return ops.soft(lambda: _first_order(ops))[0]
+
+        before = glasses(ops)
+        if surfaces:
+            wanted = sorted(set(surfaces))
+            if outside := [s for s in wanted if not 1 <= s < len(before)]:
+                return {"ok": False, "error_detail": f"Surfaces {outside} are outside 1..{len(before) - 1}."}
+            if air := [s for s in wanted if before[s] in ("", "AIR")]:
+                return {"ok": False, "error_detail": f"There is no glass after surfaces {air}, only air. Use "
+                        "set_surface to put one there."}
+        else:
+            wanted = [s for s, g in enumerate(before) if g not in ("", "AIR") and _glass_matches(old, g)]
+            if not wanted:
+                present = ", ".join(dict.fromkeys(g for g in before if g not in ("", "AIR"))) or "none"
+                return {"ok": False, "error_detail": f"No surface has the glass {old!r}. Glasses in the lens: {present}."}
+        if all(_glass_matches(new, before[s]) for s in wanted):
+            return {"ok": False, "error_detail": f"Nothing to change: surfaces {wanted} already have {before[wanted[0]]}."}
+
+        own, first_order = snapshots.fingerprint(ops), about()
+        r = ops.cmd(f'sav "{copy}"')
+        if r["errors"] or not copy.is_file():
+            return {"ok": False, "error_detail": "Could not save a copy of the lens to go back to, so nothing was changed."}
+        failed: dict[str, Any] = {}
+        try:
+            for s in wanted:
+                r = ops.cmd(f"GLA S{s} {new.strip()}")
+                for z in range(1, int(ops.cv.ZoomCount) + 1):
+                    got = glass_name(ops, f"S{s} Z{z}" if ops.cv.ZoomCount > 1 else f"S{s}")
+                    if r["errors"] or not _glass_matches(new, got):
+                        at = f" at zoom position {z}" if ops.cv.ZoomCount > 1 else ""
+                        failed = {"failed_surface": s, "codev_errors": r["errors"], "error_detail":
+                                  f"Surface {s} reads back as {got!r}{at}, not {new.strip()!r}. Check the name with "
+                                  "lookup_glass."}
+                        break
+                if failed:
+                    break
+            after = glasses(ops)
+            # An earlier surface can be undone by a later one (a pickup between them).
+            if not failed and (undone := [s for s in wanted if not _glass_matches(new, after[s])]):
+                failed = {"failed_surface": undone[0], "error_detail": f"Surface {undone[0]} ended as {after[undone[0]]!r}."}
+        except Exception as exc:
+            failed = {"error_detail": f"{type(exc).__name__}: {exc}."}
+        if failed:
+            try:
+                problem = snapshots.put_back(ops, copy, own)
+            except Exception as exc:
+                problem = {"differences": [f"{type(exc).__name__}: {exc}"]}
+            if problem:
+                return {"ok": False, **failed, **problem, "copy": str(copy), "error_detail": failed["error_detail"]
+                        + f" The lens could not be put back. A copy from before is in {copy}: open it with open_lens."}
+            copy.unlink(missing_ok=True)
+            return {"ok": False, **failed, "error_detail": failed["error_detail"] + " The lens is as it was before the call."}
+        copy.unlink(missing_ok=True)
+        out: dict[str, Any] = {
+            "replaced": [{"surface": s, "from": before[s], "to": after[s]} for s in wanted],
+            "first_order": {"before": first_order, "after": about()}}
+        if also := [{"surface": s, "from": before[s], "to": after[s]} for s in range(1, len(before))
+                    if s not in wanted and before[s] != after[s]]:
+            out["also_changed"] = also
+        return out
+
+    r = engine.with_ops(fn)
+    if not r["ok"] and copy.is_file():
+        r.setdefault("copy", str(copy))  # also when CODE V hung or stopped, and the lens went with it
+    return r
 
 
 def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool = False) -> dict:

@@ -54,6 +54,8 @@ QUANTITIES = {
     "overall_length": Quantity("length"),
     "total_track": Quantity("length"),
     "lens_diameter": Quantity("length", image=True),
+    "edge_thickness": Quantity("length", image=True),
+    "center_thickness": Quantity("length"),
     "magnification": Quantity(),
     "mtf": Quantity(per_field=True, image=True, options=("frequency", "azimuth"), highest=1.0),
     "rms_spot_diameter": Quantity("image", per_field=True, image=True),

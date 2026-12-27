@@ -320,9 +320,9 @@ def test_afocal_and_infinite_values_are_not_checked(eng):
 def test_a_quantity_from_a_newer_version_is_not_checked(eng):
     path = Path(record(eng, {"quantity": "efl", "min": 40})["file"])
     sheet = json.loads(path.read_text(encoding="utf-8"))
-    sheet["requirements"][0]["quantity"] = "edge_thickness"
+    sheet["requirements"][0]["quantity"] = "weight"
     path.write_text(json.dumps(sheet), encoding="utf-8")
-    assert "edge_thickness" in not_checked(compliance.check(eng))
+    assert "weight" in not_checked(compliance.check(eng))
 
 
 # -- which lens -----------------------------------------------------------------

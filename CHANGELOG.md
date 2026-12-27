@@ -18,6 +18,21 @@ described in the README's Support section.
   current lens side by side on them. `list_requirements` reads them back. They
   are kept on disk under the lens's title, and are not used for a lens with
   another title unless you say so.
+- **Manufacturability check.** `check_manufacturability` gives the centre
+  thickness, edge thickness and sag of every element, and the air gaps. It names
+  surfaces that cross, thicknesses and diameter-to-thickness ratios beyond a
+  limit or near it, with the margin, and with a snapshot the clear diameters
+  that grew. You can give your supplier's limits; the defaults are rules of thumb.
+  Mirrors, tilted or non-rotational surfaces, cemented interfaces and model,
+  private or gradient glasses are listed as not judged, never as fine (#31).
+- Edge and centre thickness can be recorded with `set_requirements`, as
+  `edge_thickness` and `center_thickness`.
+- `replace_glass` changes one glass for another on several surfaces in one call,
+  by surface numbers or wherever the old glass is. If any surface does not take
+  it, the lens is left as it was (#36).
+- `search_glass` and `lookup_glass` give an `availability_tier` (preferred,
+  standard, inquiry, discontinued or unknown) that compares across catalogs, and
+  `search_glass` can rank by it with `rank_by` (#33).
 
 ### Fixed
 
