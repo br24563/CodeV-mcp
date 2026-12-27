@@ -21,8 +21,10 @@ import math
 import re
 from typing import Any
 
+from codev_mcp import zooms
 from codev_mcp.apertures import warn_enlarged_beams, warn_stop_aperture
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
+from codev_mcp.zooms import Key
 
 FIELD_TYPES = {
     # name: (CODE V prefix, TYP FLD value)
@@ -111,7 +113,10 @@ def system_data_in(ops: Ops) -> dict:
 def get_system_data(engine: CodeVEngine) -> dict:
     def fn(ops: Ops) -> dict:
         warn_stop_aperture(ops)
-        return system_data_in(ops)
+        out = system_data_in(ops)
+        if zoom := zooms.about(ops, engine.start_dir):
+            out["zoom"] = zoom
+        return out
 
     return engine.with_ops(fn)
 
@@ -142,6 +147,9 @@ def set_fields(engine: CodeVEngine, field_type: str, y: list[float], x: list[flo
         if field_type == "object_height" and _infinite_object(ops):
             return {"ok": False, "error_detail": "The object is at infinity, so object heights are meaningless; "
                     "use field_type 'angle' (or 'image_height')."}
+        zoomed = zooms.read(ops, engine.start_dir)
+        if problem := zooms.refusal(zoomed, [k for k in zoomed if k.parameter in ("field_x", "field_y", "field_weight")]):
+            return {"ok": False, "error_detail": problem + " set_fields can replace fields that are the same everywhere."}
         before = _fields(ops)
         errors: list[str] = []
         warnings: list[str] = []
@@ -151,6 +159,9 @@ def set_fields(engine: CodeVEngine, field_type: str, y: list[float], x: list[flo
             errors.extend(r["errors"])
             warnings.extend(w for w in r["warnings"] if "check your vignetting" not in w)
 
+        if vignetting != "keep":  # CODE V does not take one factor per field for zoomed ones; SET VIG zooms them again
+            for key in (k for k in zoomed if k.parameter in zooms.VIGNETTING):
+                run(f"DEZ {key.parameter.upper()} F{key.number}")
         # Always enter X and the weights: when the number and type of fields stay
         # the same, CODE V keeps the old ones.
         run(f"Y{prefix} " + " ".join(_num(v) for v in y))
@@ -206,6 +217,9 @@ def set_wavelengths(engine: CodeVEngine, nm: list[float], weights: list[int] | N
         raise ValueError(f"reference must be a wavelength number, 1..{len(nm)}.")
 
     def fn(ops: Ops) -> dict:
+        zoomed = zooms.read(ops, engine.start_dir)
+        if problem := zooms.refusal(zoomed, [k for k in zoomed if k.parameter in ("wavelength_weight", "reference_wavelength")]):
+            return {"ok": False, "error_detail": problem + " set_wavelengths can then replace them."}
         before = _wavelengths(ops)
         errors, warnings = [], []
         for text in (["WL " + " ".join(_num(v) for v in nm)]
@@ -250,6 +264,8 @@ def set_aperture(engine: CodeVEngine, kind: str, value: float) -> dict:
         if kind == "nao" and _infinite_object(ops):
             return {"ok": False, "error_detail": "The object is at infinity, so an object-space NA is meaningless; "
                     "use 'epd', 'fno' or 'na'."}
+        if problem := zooms.refusal(zooms.read(ops, engine.start_dir), [Key(name) for name in zooms.APERTURES]):
+            return {"ok": False, "error_detail": problem}
         before = _pupil(ops)
         r = ops.cmd(f"{item} {_num(value)}")
         after = _pupil(ops)

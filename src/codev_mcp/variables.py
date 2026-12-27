@@ -108,11 +108,34 @@ def _control_codes(text: str, surfaces: int) -> dict[tuple, tuple[list[int], boo
         if code == "SCC" and zoomed:  # by number here, though by name under the surface
             coefficient = next((name for name in ("K", "NRADIUS") if (code, target, name) in found
                                 and terms.number(kinds.get(target, ""), name) == coefficient), coefficient)
-        if code == "CCM" and not target:  # one per field
+        position = re.fullmatch(r"Z(\d+)", coefficient)
+        if code == "GC1" and position:  # a zoomed glass: one statement per position
+            key = ("GLC", target or current, "")
+            zoomed_glass = found[key][0] if key in found and found[key][1] else []
+            found[key] = (zoomed_glass + values, True)
+        elif code == "CCM" and not target:  # one per field
             found.update({(code, f"F{k}", coefficient): ([v], False) for k, v in enumerate(values, start=1)})
         else:
             found[(code, target or current, coefficient)] = (values, zoomed)
     return found
+
+
+def is_code(word: str) -> bool:
+    """Whether a statement gives control codes rather than values."""
+    return word in _PARAMETERS or word in ITEMS
+
+
+def glass_name(ops: Ops, n: str) -> str:
+    """The glass after a surface as set_surface accepts it: NAME_CATALOG, since a name can be in several catalogs.
+
+    ``n`` is a surface qualifier, with a zoom position (``S3 Z2``) if it matters. Air, glass codes in no catalog, model
+    glasses and private glasses (defined in the lens itself) have the name CODE V gives alone.
+    """
+    name = str(ops.eva(f"(GLA {n})"))
+    if name in ("", "AIR"):
+        return name
+    catalog, _, _ = ops.soft(lambda: str(ops.eva(f"(GLA CAT {n})")))
+    return f"{name}_{catalog}" if catalog and catalog != "PRIVATE" else name
 
 
 def _qualifier(target: str) -> str:

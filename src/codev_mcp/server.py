@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
 from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo, orphans, plots,
-                       reference, requirements as spec_sheets, reverse, settings, shape_edits, shapes, snapshots, support, sysdata, toldata)
+                       reference, requirements as spec_sheets, reverse, settings, shape_edits, shapes, snapshots, support, sysdata,
+                       toldata, variables, zoom_edits, zooms as zoom_positions)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine, collect_notices, gave_up
@@ -367,7 +368,11 @@ def save_lens(path: str) -> dict[str, Any]:
 
 @mcp.tool(annotations=_read_only())
 def get_system_summary() -> dict[str, Any]:
-    """Title, focal length, f-number, counts, wavelengths and field angles."""
+    """Title, focal length, f-number, counts, wavelengths and field angles.
+
+    For a zoomed lens these are at zoom position 1, and `by_zoom` gives the
+    first-order values at every position.
+    """
     counts = engine.counts()
     if not counts["ok"]:
         return counts
@@ -384,6 +389,13 @@ def get_system_summary() -> dict[str, Any]:
         exprs[f"field_y_angle_{f}"] = f"(YAN F{f})"
     result = engine.evaluate_many(exprs)
     result["counts"] = {k: counts[k] for k in ("surfaces", "fields", "wavelengths", "zooms", "stop_surface")}
+    if counts["zooms"] > 1:
+        def by_zoom(ops: Any) -> dict:
+            named = zoom_positions.titles(ops, None) or []
+            return {"rows": [{**row, **({"title": named[row["zoom"] - 1]} if named else {})}
+                             for row in zoom_positions.first_order(ops)]}
+
+        result["by_zoom"] = engine.with_ops(by_zoom).get("rows")
     return result
 
 
@@ -406,8 +418,8 @@ def get_surface_table() -> dict[str, Any]:
     `normalization_radius`). A `type` of other lists CODE V's own names. Only a
     decentered or tilted one has `decenter`: its kind (see `set_decenter`),
     decenters, tilts in degrees, pivot offsets. A zoomed value is given at zoom
-    position 1, and at all of them in `zoomed`; `pickups` lists what follows
-    another surface.
+    position 1, and at all of them in `zoomed`, of the row for a radius, thickness,
+    glass or clear aperture; `pickups` lists what follows another surface.
     """
     counts = engine.counts()
     if not counts["ok"]:
@@ -431,9 +443,17 @@ def get_surface_table() -> dict[str, Any]:
             sds[s] = value if not errors else None
             if errors:
                 problems[s] = errors[0].split(": ", 1)[-1]
-        lens, errors, _ = ops.soft(lambda: shapes.read(ops, engine.start_dir))
-        return {"glasses": glasses, "sds": sds, "problems": problems, "unread": "; ".join(errors),
-                "about": [shapes.about(surface) for surface in lens or []] or [{}] * n}
+        def written() -> tuple[list, dict]:
+            text = variables.write(ops, engine.start_dir)
+            return shapes.read(ops, engine.start_dir, text), zoom_positions.read(ops, engine.start_dir, text)
+
+        read, errors, _ = ops.soft(written)
+        lens, zoomed = read or ([], {})
+        about = [shapes.about(surface) for surface in lens] or [{} for _ in range(n)]
+        for key, every in zoomed.items():
+            if key.parameter in zoom_positions.SURFACE:
+                about[key.number].setdefault("zoomed", {})[key.parameter] = every
+        return {"glasses": glasses, "sds": sds, "problems": problems, "unread": "; ".join(errors), "about": about}
 
     sd = engine.with_ops(glasses_and_semi_diameters)
     if "glasses" not in sd:
@@ -454,7 +474,7 @@ def get_surface_table() -> dict[str, Any]:
         )
     result["surfaces"] = rows
     if sd["unread"]:
-        result["shapes_unread"] = ("Whether any surface is aspheric, decentered or tilted could not be read, so the rows do not "
+        result["shapes_unread"] = ("Whether any surface is aspheric, decentered, tilted or zoomed could not be read, so the rows do not "
                                    f"say: {sd['unread']}")
     if sd.get("problems"):
         result["semi_diameter_unavailable"] = {str(k): v for k, v in sd["problems"].items()}
@@ -473,6 +493,10 @@ def get_system_data() -> dict[str, Any]:
     wavelengths in nm with weights and the reference; the aperture with which
     of EPD/FNO/NA/NAO is fixed and the current value of each; units, object
     distance, and whether the system is afocal.
+
+    For a zoomed lens these are at zoom position 1, and `zoom` has the number of
+    positions, their titles if they have any, and every value that is zoomed with
+    one entry per position. `set_zoom` changes them.
     """
     return sysdata.get_system_data(engine)
 
@@ -532,6 +556,8 @@ class VariableChange(BaseModel):
         "radius, thickness, glass, conic, an aspheric coefficient by its power of the radial height (r^4) or its order "
         "(Q0), decenter_x/y/z, tilt_alpha/beta/gamma or offset_x/y/z."))
     vary: bool = Field(description="True to make it an optimization variable, false to freeze it.")
+    zooms: list[int] | None = Field(None, description="For a zoomed value: the zoom positions this is about; the others stay "
+                                    "as they are. Omit for all.")
 
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True))
@@ -669,7 +695,8 @@ def set_variables(changes: list[VariableChange], release_solves: bool = False) -
     variable replaces it with a fictitious glass model.
 
     A coefficient or tilt has to be there first, if only as 0: `set_asphere`
-    and `set_decenter` add them. A zoomed value varies at every zoom position.
+    and `set_decenter` add them. A zoomed value varies at every zoom position, each on
+    its own, or only at those in `zooms`.
     """
     return edits.set_variables(engine, [c.model_dump() for c in changes], release_solves)
 
@@ -738,6 +765,63 @@ def reverse_system(discard: bool = False) -> dict[str, Any]:
     rays that no longer get through from the new object points.
     """
     return reverse.reverse_system(engine, discard)
+
+
+# -- zoom positions -------------------------------------------------------------
+
+
+class ZoomChange(BaseModel):
+    parameter: str = Field(description=(
+        "With `surface`: radius, thickness, glass, clear_aperture, conic, an aspheric coefficient (r^4, Q0), decenter_x/y/z, "
+        "tilt_alpha/beta/gamma, offset_x/y/z. With `field`: field_x, field_y, field_weight, vuy, vly, vux, vlx. With `wavelength`: "
+        "wavelength_weight. Alone: epd, fno, na, nao, reference_wavelength, stop, paraxial_image_solve (true refocuses the last "
+        "thickness)."))
+    surface: int | None = Field(None, description="Surface number (0 is the object).")
+    field: int | None = Field(None, description="Field number.")
+    wavelength: int | None = Field(None, description="Wavelength number.")
+    values: list[bool | float | str | None] | None = Field(None, description="One value per zoom position; null leaves that one.")
+    value: bool | float | str | None = Field(None, description="With `position`, the value there. Without, the value at every "
+                                             "position, which is then no longer zoomed.")
+    position: int | None = Field(None, description="The zoom position that `value` is for.")
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
+def set_zoom(
+    positions: int | None = None,
+    changes: list[ZoomChange] | None = None,
+    titles: list[str | None] | None = None,
+    copy_position: int | None = None,
+    remove_positions: list[int] | None = None,
+    vignetting: Literal["keep", "recompute"] = "keep",
+) -> dict[str, Any]:
+    """Set up and change the zoom positions (configurations) of a lens. All or nothing, read back at every position.
+
+    `positions` is how many there are: new ones repeat the last, fewer drops
+    the last ones, 1 takes the lens back to its first position.
+    `copy_position` adds a copy right after that position; `remove_positions`
+    drops those you name. Give one of the three. `titles` has one per
+    position (null leaves one, [] removes them); the first is also the lens's title.
+
+    `changes` come after that. Each gives either `values`, one per position,
+    or `value` with `position` to change one and leave the others, or `value`
+    alone to make it the same everywhere again. A value not zoomed yet
+    becomes zoomed. A zoom whose groups move is `thickness` at each air space
+    that changes, usually with `paraxial_image_solve` true so that every
+    position is in focus, and `field_y` and `fno` where they differ.
+
+    `zoom` is the lens afterwards, as in `get_system_data`, and `first_order`
+    gives the focal length and more at every position. `lost` lists what was given
+    up: every value of the positions removed, and those a value had before it
+    became the same. `also_changed` lists other zoomed values that moved, e.g.
+    through a solve. Vignetting factors do not follow fields or aperture:
+    'recompute' sets them at every position.
+
+    All other edit tools refuse a value that is zoomed. To optimize, use
+    `optimize` with `zooms` in its variables, constraints with 'Z2' in
+    `qualifiers`, and `zoom_weights`.
+    """
+    return zoom_edits.set_zoom(engine, positions, copy_position, remove_positions, titles,
+                               [c.model_dump() for c in changes] if changes else None, vignetting)
 
 
 # -- snapshots ----------------------------------------------------------------
@@ -1254,7 +1338,8 @@ def search_glass(
 
 class Constraint(BaseModel):
     quantity: str = Field(description="CODE V constraint keyword, e.g. EFL, BFL, OAL, IMD, DST, CT, ET.")
-    qualifiers: str = Field("", description="Optional qualifiers, e.g. 'S3', 'S1..11', 'Z2'.")
+    qualifiers: str = Field("", description="Optional qualifiers, e.g. 'S3', 'S1..11', 'Z2'. On a zoomed lens a constraint "
+                            "holds at zoom position 1 unless it names another, one position per constraint.")
     equals: float | None = Field(None, description="Target value (equality constraint).")
     min: float | None = Field(None, description="Lower bound.")
     max: float | None = Field(None, description="Upper bound.")
@@ -1279,6 +1364,7 @@ def optimize(
     wait_s: float = 180.0,
     release_solves: bool = False,
     min_improvement: float | None = None,
+    zoom_weights: list[float] | None = None,
 ) -> dict[str, Any]:
     """Run CODE V's optimization (AUT) from structured settings and report the result.
 
@@ -1298,6 +1384,12 @@ def optimize(
     cycles gain under 5% (`min_improvement` sets that fraction) or after
     `cycles`; `hint` says when another run looks worthwhile. If the run
     outlasts `wait_s`, the result says so; call get_optimization_result later.
+
+    On a zoomed lens all active positions are optimized together, and `zoom_weights`
+    gives each a weight, multiplied with the field weights. A focal length per
+    position is one constraint each: EFL with qualifiers "Z1", "Z2", ... `by_zoom`
+    gives the focal length and the RMS spot of every field at each position before
+    and after, and each constraint its position and its value before.
     """
     return optimizer.run(
         engine, wait_s,
@@ -1305,7 +1397,7 @@ def optimize(
         constraints=[c.model_dump() for c in constraints] if constraints else None,
         thickness_limits=thickness_limits.model_dump() if thickness_limits else None,
         field_weights=field_weights, error_function=error_function, cycles=cycles,
-        release_solves=release_solves, min_improvement=min_improvement,
+        release_solves=release_solves, min_improvement=min_improvement, zoom_weights=zoom_weights,
     )
 
 

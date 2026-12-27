@@ -14,10 +14,11 @@ import math
 import re
 from typing import Any
 
-from codev_mcp import shapes, snapshots, terms, variables
+from codev_mcp import shapes, snapshots, terms, variables, zooms
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 from codev_mcp.inputs import glass_error
-from codev_mcp.variables import PARAMETER_CODES
+from codev_mcp.variables import PARAMETER_CODES, glass_name
+from codev_mcp.zooms import Key
 
 FLAT = 1e10  # CODE V reports a flat surface as radius 1e18
 
@@ -75,19 +76,6 @@ def _clear_aperture(ops: Ops, n: str) -> float | None:
     """
     value, undefined = ops.eva_expecting(f"(CIR {n})", "Aperture has not been defined")
     return None if undefined else value
-
-
-def glass_name(ops: Ops, n: str) -> str:
-    """The glass after a surface as set_surface accepts it: NAME_CATALOG, since a name can be in several catalogs.
-
-    Air, glass codes in no catalog, model glasses and private glasses (defined
-    in the lens itself) have the name CODE V gives alone.
-    """
-    name = str(ops.eva(f"(GLA {n})"))
-    if name in ("", "AIR"):
-        return name
-    catalog, _, _ = ops.soft(lambda: str(ops.eva(f"(GLA CAT {n})")))
-    return f"{name}_{catalog}" if catalog and catalog != "PRIVATE" else name
 
 
 MIRROR = {"REFR": False, "REFL": True}  # CODE V's refract mode (RMD); TIR and TIRO, by total internal reflection, keep their names
@@ -254,8 +242,14 @@ def set_surface(
     if glass is not None and (problem := glass_error(glass)):
         return {"ok": False, "surface": surface, "failed_field": "glass", "error_detail": problem}
 
+    given = {"thickness": thickness, "radius": radius, "glass": glass, "clear_aperture": clear_aperture}
+
     def fn(ops: Ops) -> dict:
         n = _name(ops, surface)
+        zoomed = zooms.read(ops, engine.start_dir)
+        for field in (name for name, value in given.items() if value is not None):
+            if problem := zooms.refusal(zoomed, [Key(field, "surface", surface)]):
+                return {"ok": False, "surface": surface, "failed_field": field, "error_detail": problem + " Nothing was changed."}
         before = _surface_state(ops, surface)
         applied: list[dict] = []
 
@@ -374,21 +368,25 @@ def replace_glass(engine: CodeVEngine, new: str, surfaces: list[int] | None, old
         def about() -> dict:  # a value it cannot give is no failure of the change
             return ops.soft(lambda: _first_order(ops))[0]
 
-        before = glasses(ops)
+        before, zoomed = glasses(ops), zooms.read(ops, engine.start_dir)
         if surfaces:
             wanted = sorted(set(surfaces))
             if outside := [s for s in wanted if not 1 <= s < len(before)]:
                 return {"ok": False, "error_detail": f"Surfaces {outside} are outside 1..{len(before) - 1}."}
-            if air := [s for s in wanted if before[s] in ("", "AIR")]:
+            if air := [s for s in wanted if before[s] in ("", "AIR") and Key("glass", "surface", s) not in zoomed]:
                 return {"ok": False, "error_detail": f"There is no glass after surfaces {air}, only air. Use "
                         "set_surface to put one there."}
         else:
-            wanted = [s for s, g in enumerate(before) if g not in ("", "AIR") and _glass_matches(old, g)]
+            wanted = [s for s, g in enumerate(before) if any(
+                name not in ("", "AIR") and _glass_matches(old, name) for name in zoomed.get(Key("glass", "surface", s), [g]))]
             if not wanted:
                 present = ", ".join(dict.fromkeys(g for g in before if g not in ("", "AIR"))) or "none"
                 return {"ok": False, "error_detail": f"No surface has the glass {old!r}. Glasses in the lens: {present}."}
-        if all(_glass_matches(new, before[s]) for s in wanted):
+        if all(_glass_matches(new, name) for s in wanted for name in zoomed.get(Key("glass", "surface", s), [before[s]])):
             return {"ok": False, "error_detail": f"Nothing to change: surfaces {wanted} already have {before[wanted[0]]}."}
+
+        if problem := zooms.refusal(zoomed, [Key("glass", "surface", s) for s in wanted]):
+            return {"ok": False, "error_detail": problem + " Nothing was changed."}
 
         first_order = about()
 
@@ -450,6 +448,10 @@ def _shape_variable(surface: shapes.Surface, parameter: str) -> tuple[str, terms
     return name, where
 
 
+NOT_ZOOMED = ("{} is not zoomed: it has one value for every position, which varies for all of them. Give it a value per position "
+              "with set_zoom first. Nothing was changed.")
+
+
 def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool = False) -> dict:
     copy = snapshots.attempt_copy(engine, "before-variables")
 
@@ -459,29 +461,43 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
         lens = (shapes.read(ops, engine.start_dir)
                 if any(ch["parameter"] not in PARAMETER_CODES for ch in changes) else [])
         commands, places = [], {}
+        zoomed, count = zooms.read(ops, engine.start_dir), int(ops.cv.ZoomCount)
         for ch in changes:
             s, param, vary = int(ch["surface"]), ch["parameter"], bool(ch["vary"])
+            at = sorted(set(ch.get("zooms") or []))
+            if outside := [z for z in at if not 1 <= z <= count]:
+                return {"ok": False, "error_detail": f"There is no zoom position {outside[0]}: they go from 1 to {count}. "
+                        "Nothing was changed."}
             n, word = _name(ops, s), 0 if vary else 100
             if param in PARAMETER_CODES:
-                commands.append((s, param, vary, f"{PARAMETER_CODES[param]} {n} {word}"))
+                if at and Key(param, "surface", s) not in zoomed:
+                    return {"ok": False, "error_detail": NOT_ZOOMED.format(f"{param} of surface {s}")}
+                commands += [(s, param, vary, f"{PARAMETER_CODES[param]} {n}{z and f' Z{z}'} {word}", at) for z in at or [""]]
                 continue
             found = _shape_variable(lens[s], param)
             if isinstance(found, str):
                 return {"ok": False, "error_detail": found + " Nothing was changed."}
             param, (item, coefficient) = found
+            if at and not lens[s].zoomed(param):
+                return {"ok": False, "error_detail": NOT_ZOOMED.format(f"{param} of surface {s}")}
             places[(s, param)] = (item, coefficient)
-            commands.append((s, param, vary, " ".join(filter(None, (_CODE_OF[item], n, coefficient, str(word))))))
+            commands += [(s, param, vary, " ".join(filter(None, (_CODE_OF[item], n, coefficient, z and f"Z{z}", str(word)))), at)
+                         for z in at or [""]]
 
         # Varying a solved value makes CODE V delete the solve with only a
         # warning (e.g. THC on the PIM thickness drops the image solve), so
         # check every change first and apply none if any would do that.
         conflicts = []
-        for s, param, vary, _ in commands:
-            if vary and param in ("radius", "thickness"):
+        for ch in changes:
+            s, param, at = int(ch["surface"]), ch["parameter"], ch.get("zooms")
+            if ch["vary"] and param in ("radius", "thickness"):
                 kind = "CUY" if param == "radius" else "THI"
                 solve = _solve(ops, kind, s)
+                if count > 1 and param == "thickness":
+                    held = [z for z in zooms.solved(ops, zoomed, s, solve) if z in (at or range(1, count + 1))]
+                    solve = (solve or ("PIM" if s else "RED")) if held else ""
                 if solve:
-                    conflicts.append({"surface": s, "parameter": param, "solve": solve, "kind": kind})
+                    conflicts.append({"surface": s, "parameter": param, "solve": solve, "kind": kind, "zooms": at})
         if conflicts and not release_solves:
             return {
                 "ok": False,
@@ -494,6 +510,10 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
     def apply(ops: Ops, commands: list[tuple], places: dict[tuple, terms.Place], conflicts: list[dict]) -> dict:
         notes: list[str] = []
         for c in conflicts:
+            if c["zooms"]:  # CODE V ends the solve there itself, and leaves it at the other positions
+                notes.append(f"Removed solve {c['solve']} on surface {c['surface']} {c['parameter']} at zoom position "
+                             f"{', '.join(map(str, c['zooms']))}.")
+                continue
             r = _release(ops, c["kind"], c["surface"], c["solve"])
             if r["errors"]:
                 return {"ok": False, "error_detail": f"Could not remove solve {c['solve']} on surface {c['surface']}.",
@@ -501,10 +521,15 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
             notes.append(f"Removed solve {c['solve']} on surface {c['surface']} {c['parameter']}.")
 
         results, failed = [], 0
-        for s, param, vary, text in commands:
+        for s, param, vary, text, at in commands:
             r = ops.cmd(text)
-            results.append({"surface": s, "parameter": param, "requested": "vary" if vary else "freeze",
-                            "command": text, "codev_errors": r["errors"]})
+            row = {"surface": s, "parameter": param, "requested": "vary" if vary else "freeze", "command": text,
+                   "codev_errors": r["errors"], **({"zooms": at} if at else {})}
+            if at and results and all(results[-1].get(k) == row[k] for k in ("surface", "parameter", "zooms", "requested")):
+                results[-1]["command"] += f"; {text}"  # the same change at its next position
+                results[-1]["codev_errors"] += r["errors"]
+                continue
+            results.append(row)
             if param == "glass" and vary:
                 notes.append(
                     f"Surface {s}: a variable glass is replaced by a fictitious glass model "
@@ -513,12 +538,18 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
 
         # Read every code back after all changes: from the listing, or from the
         # written lens for what the listing's table does not have.
-        codes = {row["surface"]: row for row in control_codes(ops)} if len(places) < len(commands) else {}
+        zoom_count = int(ops.cv.ZoomCount)
+        every = variables._control_codes(variables.write(ops, engine.start_dir), _last(ops) + 1) if zoom_count > 1 else {}
+        codes = ({row["surface"]: row for row in control_codes(ops)}
+                 if zoom_count == 1 and any((r["surface"], r["parameter"]) not in places for r in results) else {})
         lens = shapes.read(ops, engine.start_dir) if places else []
         for res in results:
             s, param = res["surface"], res["parameter"]
-            if (s, param) in places:
-                found = lens[s].codes.get(places[(s, param)], [variables.FROZEN])
+            if (s, param) in places or zoom_count > 1:
+                found = (lens[s].codes.get(places[(s, param)], [variables.FROZEN]) if (s, param) in places else
+                         every.get((PARAMETER_CODES[param], f"S{s}", ""), ([variables.FROZEN], False))[0])
+                if "zooms" in res:
+                    found = [found[z - 1] if len(found) > 1 else found[0] for z in res["zooms"]]
                 res["now"] = ", ".join(dict.fromkeys(_describe_code(str(code)) for code in found))
             else:
                 res["now"] = _describe_code(codes.get(s, {}).get(PARAMETER_CODES[param]))
@@ -562,6 +593,11 @@ def list_variables_in(ops: Ops, folder: str) -> dict:
                 coupled.append({**entry, "group": int(value)})
             elif desc.startswith("solve"):
                 solves.append({**entry, "solve": value})
+    zoomed = ops.soft(lambda: zooms.read(ops, folder))[0] or {}
+    if held := [z for z, on in enumerate(zoomed.get(Key("paraxial_image_solve"), []), 1) if on]:
+        last = _last(ops) - 1
+        solves = [e for e in solves if (e["surface"], e["parameter"]) != (last, "thickness")]
+        solves.append({"surface": last, "parameter": "thickness", "solve": "PIM", "zooms": held})
     every, errors, _ = ops.soft(lambda: variables.read(ops, folder))
     if every is None:
         return {"variables": varying, "coupled": coupled, "solves": solves,
@@ -618,6 +654,9 @@ def delete_surface(engine: CodeVEngine, surface: int) -> dict:
             raise ValueError(f"Only surfaces 1..{last - 1} can be deleted (not the object or image).")
         stop_before = int(ops.eva("(STO)"))
         removed = _surface_state(ops, surface)
+        if lost := [zooms.entry(key, values) for key, values in zooms.read(ops, engine.start_dir).items()
+                    if (key.kind, key.number) == ("surface", surface)]:
+            removed["zoomed"] = lost
         r = ops.cmd(f"DEL S{surface}")
         n_after = _last(ops) + 1
         if r["errors"] or n_after != last:
@@ -642,6 +681,8 @@ def set_stop(engine: CodeVEngine, surface: int) -> dict:
         last = _last(ops)
         if not 1 <= surface <= last - 1:
             raise ValueError(f"The stop must be on surface 1..{last - 1}.")
+        if problem := zooms.refusal(zooms.read(ops, engine.start_dir), [Key("stop")]):
+            return {"ok": False, "error_detail": problem}
         before = int(ops.eva("(STO)"))
         r = ops.cmd(f"STO S{surface}")
         after = int(ops.eva("(STO)"))

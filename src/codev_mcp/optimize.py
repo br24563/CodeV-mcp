@@ -13,7 +13,7 @@ import re
 import time
 from typing import Any
 
-from codev_mcp import edits, snapshots
+from codev_mcp import edits, snapshots, zooms
 from codev_mcp import variables as variables_of
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 
@@ -49,8 +49,12 @@ def build_command(
     error_function: str,
     cycles: int,
     min_improvement: float | None = None,
+    weights: list[list[float]] | None = None,
 ) -> tuple[str, list[dict]]:
-    """The AUT command and a normalised list of the constraints it contains."""
+    """The AUT command and a normalised list of the constraints it contains.
+
+    ``weights`` has one weight per zoom position and field, and takes the place of ``field_weights``.
+    """
     if not 1 <= int(cycles) <= 500:
         raise ValueError("cycles must be 1..500.")
     parts = ["AUT", f"MXC {int(cycles)}"]
@@ -68,7 +72,11 @@ def build_command(
         if value is not None:
             parts.append(f"{THICKNESS_LIMITS[key]} {_number(value, key)}")
     for i, w in enumerate(field_weights or [], start=1):
-        parts.append(f"WTF F{i} {_number(w, f'field_weights[{i - 1}]')}")
+        value = _number(w, f"field_weights[{i - 1}]")
+        if weights is None:
+            parts.append(f"WTF F{i} {value}")
+    parts += [f"WTF F{f} Z{z} {_number(w, 'weight')}" for z, row in enumerate(weights or [], start=1)
+              for f, w in enumerate(row, start=1)]
     normalised = []
     for c in constraints or []:
         q = str(c.get("quantity", "")).strip().upper()
@@ -110,6 +118,32 @@ def _names(listed: dict) -> dict[str, str]:
     """What the values with CODE V's names are, by the label ``_variable_values`` gives them."""
     return {label: v["name"] for v in listed["variables"] + listed["coupled"] if "name" in v
             for label in variables_of.value_items(v)}
+
+
+def _weights(ops: Ops, zoom_weights: list[float], field_weights: list[float] | None) -> list[list[float]]:
+    """The weight of each field at each zoom position: the position's times the field's, which AUT takes as one."""
+    zoom_count, fields = int(ops.cv.ZoomCount), int(ops.cv.FieldCount)
+    if len(zoom_weights) != zoom_count:
+        raise ValueError(f"zoom_weights must have one weight per zoom position ({zoom_count}), not {len(zoom_weights)}.")
+    if field_weights and len(field_weights) != fields:
+        raise ValueError(f"field_weights must have one weight per field ({fields}) when zoom_weights is given.")
+    return [[w * (field_weights[f - 1] if field_weights else float(ops.eva(f"(WTF F{f} Z{z})"))) for f in range(1, fields + 1)]
+            for z, w in enumerate(zoom_weights, start=1)]
+
+
+def _by_zoom(ops: Ops) -> list[dict[str, Any]]:
+    """Focal length and RMS spot diameters at each position of a zoomed lens; none for one that is not."""
+    rows = []
+    for z in range(1, int(ops.cv.ZoomCount) + 1) if int(ops.cv.ZoomCount) > 1 else ():
+        efl = ops.soft(lambda: ops.eva(f"(EFL Z{z})"))[0]
+        spots = [ops.soft(lambda: float(ops.eva(f"RMSSPOT({z},{f},1,0.01)")))[0] for f in range(1, int(ops.cv.FieldCount) + 1)]
+        rows.append({"efl": efl, "rms_spot_diameter": [None if v is None or v < 0 else v for v in spots]})
+    return rows
+
+
+def _at(constraint: dict) -> str | None:
+    """The zoom qualifier of a constraint, such as Z2."""
+    return next((q.upper() for q in constraint["qualifiers"].split() if re.fullmatch(r"[Zz]\d+", q)), None)
 
 
 def _erf(ops: Ops) -> dict[str, Any]:
@@ -189,9 +223,19 @@ def _session_ended() -> dict:
 
 def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[dict] | None,
           thickness_limits: dict | None, field_weights: list[float] | None, error_function: str,
-          cycles: int, release_solves: bool, min_improvement: float | None = None) -> dict:
+          cycles: int, release_solves: bool, min_improvement: float | None = None,
+          zoom_weights: list[float] | None = None) -> dict:
     command, normalised = build_command(constraints, thickness_limits, field_weights, error_function, cycles,
                                         min_improvement)
+    if zoom_weights is not None:
+        if any(float(w) < 0 for w in zoom_weights) or not any(zoom_weights):
+            raise ValueError("zoom_weights must be 0 or more, and not all 0.")
+        # Worked out before anything is changed, so that a wrong number of them leaves the lens as it is.
+        found = engine.with_ops(lambda ops: {"weights": _weights(ops, zoom_weights, field_weights)})
+        if not found["ok"]:
+            return {**found, "error_detail": str(found.get("error_detail") or found.get("exception", "")).removeprefix("ValueError: ")}
+        command, normalised = build_command(constraints, thickness_limits, field_weights, error_function, cycles,
+                                            min_improvement, found["weights"])
 
     def snapshot(ops: Ops) -> dict:
         if ops.cv.IsExecutingCommand:
@@ -226,11 +270,14 @@ def start(engine: CodeVEngine, variables: list[dict] | None, constraints: list[d
             snap = snapshot(ops)
             if not snap.get("ok", True):
                 return snap
-        before = {"variables": _variable_values(ops, listed), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
+        before = {"variables": _variable_values(ops, listed), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0],
+                  "by_zoom": _by_zoom(ops)}
+        if before["by_zoom"]:
+            before["constraints"] = [c["value"] for c in _constraint_values(ops, normalised)]
         engine.start_long(ops.cv, command)
         _last.clear()
         _last.update(command=command, constraints=normalised, before=before, snapshot=snap["label"],
-                     started=time.time(), cycles=int(cycles), session=engine.session_id)
+                     started=time.time(), cycles=int(cycles), session=engine.session_id, zoom_weights=zoom_weights)
         return {"started": True, "command": command, "snapshot": snap["label"], "variable_count": len(varying)}
 
     return engine.with_ops(fn)
@@ -270,6 +317,8 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
             "note": f"Undo with restore_snapshot('{_last['snapshot']}'). Constraints count as met within "
                     f"{EQUALITY_TOLERANCE:g} relative; each row gives the value reached.",
         }
+        if by_zoom := _by_zoom(ops):
+            _report_zooms(ops, out, by_zoom)
         if "unread" in listed:
             out["variables_note"] = "variables may be incomplete. " + edits.UNREAD_NOTE
         unmet = [c for c in out["constraints"] if c.get("status") not in ("met", "value not readable as a database item")]
@@ -283,6 +332,26 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
         return out
 
     return engine.with_ops(fn)
+
+
+def _report_zooms(ops: Ops, out: dict[str, Any], after: list[dict]) -> None:
+    """Add what a zoomed lens did at each position."""
+    before = _last["before"]
+    named = zooms.titles(ops, None)
+    weights = _last.get("zoom_weights")
+    out["by_zoom"] = [
+        {"zoom": z, **({"title": named[z - 1]} if named else {}), **({"weight": weights[z - 1]} if weights else {}),
+         **{key: {"before": old[key], "after": new[key]} for key in new}}
+        for z, (old, new) in enumerate(zip(before["by_zoom"], after), start=1)]
+    everywhere = []
+    for row, value in zip(out["constraints"], before.get("constraints", [])):
+        row["before"] = value
+        row["zoom"] = int((_at(row) or "Z1")[1:])
+        if _at(row) is None:
+            everywhere.append(f"{row['quantity']} {row['qualifiers']}".strip())
+    if everywhere:
+        out["zoom_note"] = (f"CODE V held {', '.join(everywhere)} at zoom position 1 only. A constraint for another position needs "
+                            "a qualifier of its own, e.g. 'Z2'.")
 
 
 def run(engine: CodeVEngine, wait_s: float, **spec: Any) -> dict:
