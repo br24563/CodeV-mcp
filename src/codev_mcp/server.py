@@ -25,7 +25,7 @@ from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, i
                        reference, requirements as spec_sheets, reverse, settings, shape_edits, shapes, snapshots, support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
-from codev_mcp.engine import CodeVEngine, collect_notices
+from codev_mcp.engine import CodeVEngine, collect_notices, gave_up
 
 INSTRUCTIONS = """\
 Tools for driving a CODE V optical design session.
@@ -1493,8 +1493,8 @@ def stop_long_command() -> dict[str, Any]:
     """
     r = engine.async_stop()
     if r.get("session_restarted") and montecarlo.pending(engine):
-        r["error_detail"] = ("CODE V did not act on the request to stop the run, so codev-mcp ended it. The run's figures "
-                             "are lost. Call get_monte_carlo_result: it starts CODE V again and puts back the lens "
+        r["error_detail"] = (f"CODE V did not act on the request to stop the run, so codev-mcp {gave_up(r)}. The run's "
+                             "figures are lost. Call get_monte_carlo_result: it starts CODE V again and puts back the lens "
                              "from before the run.")
     return r
 

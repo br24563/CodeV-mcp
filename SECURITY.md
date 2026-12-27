@@ -74,8 +74,12 @@ How the asking happens depends on how you installed codev-mcp:
   starts CODE V again and restores it.
 - An **attached window** uses that window's own licence. The server takes no
   extra seat, and the idle timeout does not apply.
-- If CODE V fails to start, the server ends the CODE V processes it created,
-  so they do not hold a seat.
+- If CODE V fails to start, the server ends the CODE V process it created,
+  so it does not hold a seat.
+- The server ends only a CODE V it can prove it started: the process its own
+  COM connection names, which must be new and launched by COM. A window you
+  open, another codev-mcp server's CODE V and another program's are never
+  ended, even if they start at the same moment.
 - If the server is ended before it can stop CODE V, for instance by a crash,
   CODE V keeps running and keeps the seat. The server notes the CODE V it
   starts in the data folder (`sessions`). The next server to start ends any

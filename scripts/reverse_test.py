@@ -156,7 +156,7 @@ def crash() -> None:
     """CODE V ends while the macro runs: the lens comes back in the next session."""
     start = lens("cooke1", "THC S2 0")
     real, own = reverse._turn, set(server.engine._codev_pids)
-    if len(own) != 1:  # another CODE V started at the same moment, and it may be the user's
+    if len(own) != 1:
         print("     skipped: not sure which CODE V process is this script's own", own)
         return
 

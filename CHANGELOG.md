@@ -71,6 +71,13 @@ described in the README's Support section.
 
 ### Fixed
 
+- A server claims only the CODE V it started. It used to claim every CODE V that
+  appeared while it was starting one, so two servers starting together, or a
+  window opened at that moment, could be ended by a server that did not own
+  them, losing unsaved work. It now asks its COM connection which process it
+  reached. If that cannot be shown, nothing is ended and the result says so
+  (`codev_left_running`). A CODE V noted by version 0.5.0 or earlier, whose
+  server is gone, is reported by `diagnose` and no longer ended automatically.
 - `monte_carlo` with compensators also names the lens's solves that still act
   in every trial, such as a paraxial image solve (PIM) when the compensator is
   another value. `compensators_note` said so only without compensators. The

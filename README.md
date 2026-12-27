@@ -339,7 +339,9 @@ those calls fail with a licence error; use your own window instead (below).
 The seat is released by `stop_session`, when the client disconnects, or after
 the idle timeout. If the server is ended before it can stop CODE V, for
 instance by a crash, the next codev-mcp server to start ends that CODE V and
-frees the seat; `diagnose` reports it until then. Before an idle release the lens is snapshotted. The next
+frees the seat; `diagnose` reports it until then. codev-mcp only ends a CODE V
+it can prove it started, so windows you open and CODE V sessions of other
+programs are left alone, whenever they start. Before an idle release the lens is snapshotted. The next
 tool call starts CODE V again, restores the lens and says so in a
 `session_notice`. A running long command is never interrupted. If the snapshot
 fails, the seat is kept rather than lose the lens.
@@ -454,7 +456,9 @@ is also marked `isError`, so clients and their logs show the call as failed.
   the licence seat, and the next call starts a new session with no lens loaded:
   bring your work back with `restore_snapshot` or `open_lens`. Your own
   attached CODE V window is never ended; finish or cancel the command there,
-  or use `detach_from_window`.
+  or use `detach_from_window`. If the result has `codev_left_running`,
+  codev-mcp could not tell for certain which process it had started, so it
+  ended none: a `cvgui.exe` without a window in Task Manager may hold a seat.
 - **A call returned `not_run`:** it waited behind another call for the whole
   deadline, or the session ended while it waited. It was not sent to CODE V
   and will not be later, so it is safe to repeat once CODE V is free.

@@ -7,7 +7,6 @@ Takes a CODE V licence seat on and off for about a minute.
 
 import json
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -15,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from codev_mcp import compliance, edits, requirements, snapshots  # noqa: E402
+from codev_mcp import compliance, edits, procs, requirements, snapshots  # noqa: E402
 from codev_mcp.engine import CodeVEngine  # noqa: E402
 
 IDLE = 4.0
@@ -30,10 +29,9 @@ def check(label: str, condition: bool, detail=None) -> None:
             print("     " + json.dumps(detail, default=str)[:1500])
 
 
-def codev_processes() -> int:
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq cvgui.exe", "/FO", "CSV", "/NH"],
-                         capture_output=True, text=True).stdout
-    return sum(1 for line in out.splitlines() if line.startswith('"cvgui.exe"'))
+def alive(codev: dict[int, int]) -> bool:
+    """Whether the CODE V the engine started, {pid: creation time}, is running. Others may come and go."""
+    return any(procs.creation_time(pid) == created for pid, created in codev.items())
 
 
 def wire(eng: CodeVEngine) -> None:
@@ -56,21 +54,21 @@ def wait_until(predicate, timeout: float) -> bool:
 
 def main() -> int:
     tmp = tempfile.mkdtemp(prefix="codev-idle-")
-    baseline = codev_processes()
     eng = CodeVEngine(start_dir=tmp, idle_seconds=IDLE)
     wire(eng)
     try:
         eng.command("res cv_lens:cooke1; THI S2 6")
         edits.set_variables(eng, [{"surface": 1, "parameter": "radius", "vary": True}])
         requirements.set_requirements(eng, [{"quantity": "total_track", "max": 100}])
-        check("session running and holds a seat", eng.running and codev_processes() == baseline + 1)
+        check("session running and holds a seat", eng.running and alive(eng._codev_pids))
+        own = dict(eng._codev_pids)
         st = eng.idle_status()
         check("status reports the timeout and countdown", st["idle_timeout_minutes"] == round(IDLE / 60, 2)
               and "releases_in_minutes" in st, st)
 
         # 1. Idle long enough: the seat is released, with a snapshot.
         check("released after the idle time", wait_until(lambda: not eng.running, IDLE + 10), eng.idle_status())
-        check("CODE V process exited", wait_until(lambda: codev_processes() == baseline, 10), codev_processes())
+        check("CODE V process exited", wait_until(lambda: not alive(own), 10), own)
         st = eng.idle_status()
         check("last_idle_stop records the snapshot", (st["last_idle_stop"] or {}).get("snapshot") == "auto-idle-test", st)
         check("status says what will be restored", st.get("will_restore_on_next_call") == "auto-idle-test", st)

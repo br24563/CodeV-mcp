@@ -90,29 +90,6 @@ def test_a_start_that_finishes_after_it_was_given_up_on_is_stopped(tmp_path, mon
         eng.stop()
 
 
-def test_real_processes_are_known_before_the_start_finishes(monkeypatch, tmp_path):
-    """The cvgui.exe that COM launched is noted before StartCodeV, which is what can hang."""
-    seen = {}
-    running = [{1}, {1, 77}]
-    monkeypatch.setattr(engine_module.procs, "pids", lambda name: running[0] if len(running) == 1 else running.pop(0))
-    monkeypatch.setattr(engine_module.orphans, "reap", lambda: [])
-    monkeypatch.setattr(engine_module.orphans, "clear", lambda: None)
-    monkeypatch.setattr(engine_module.orphans, "record", lambda pids: seen.setdefault("recorded", set(pids)))
-    eng = CodeVEngine(start_dir=str(tmp_path / "w"), idle_seconds=None, kill_codev=lambda cv, pids: None)
-
-    class Starting(FakeCodeV):
-        def StartCodeV(self):
-            seen["at_start"] = set(eng._codev_pids)
-            super().StartCodeV()
-    import win32com.client
-    monkeypatch.setattr(win32com.client, "DispatchWithEvents", lambda progid, handler: Starting(handler))
-    try:
-        assert eng.start()["ok"]
-        assert seen == {"at_start": {77}, "recorded": {77}}
-    finally:
-        eng.stop()
-
-
 def _release(eng):
     eng.idle_seconds = 0.0
     eng._pool.submit(eng._idle_stop).result()

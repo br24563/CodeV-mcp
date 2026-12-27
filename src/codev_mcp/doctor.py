@@ -244,12 +244,19 @@ def check_orphans() -> Check:
     from codev_mcp import orphans
 
     try:
-        left = [e for e in orphans.find() if e["running"]]
+        found = orphans.find()
     except Exception as exc:  # report, never fail the doctor
         return Check("leftover CODE V sessions", INFO, f"could not check: {exc}")
-    if not left:
+    pids = [p["pid"] for e in found for p in e["running"]]
+    unproven = [p["pid"] for e in found for p in e["unproven"]]
+    if unproven and not pids:
+        return Check("leftover CODE V sessions", WARN,
+                     f"CODE V processes {unproven} may have been left by a codev-mcp server of version 0.5.0 or "
+                     "earlier, or may be your own, so codev-mcp does not end them",
+                     "If they have no window and no script of yours uses them, end those cvgui.exe processes in Task "
+                     "Manager to free their licence seats.")
+    if not pids:
         return Check("leftover CODE V sessions", PASS, "none")
-    pids = [pid for e in left for pid in e["running"]]
     return Check("leftover CODE V sessions", WARN,
                  f"CODE V processes {pids} were started by a codev-mcp server that has stopped; "
                  "they may hold licence seats",

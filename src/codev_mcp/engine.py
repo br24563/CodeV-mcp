@@ -29,7 +29,7 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
-from codev_mcp import inputs, orphans, procs, settings  # noqa: E402
+from codev_mcp import inputs, orphans, ownership, procs, settings  # noqa: E402
 from codev_mcp.logs import LOGGER, clip  # noqa: E402
 from codev_mcp.paths import LEGACY_START_DIR, default_start_dir  # noqa: E402,F401
 
@@ -41,6 +41,8 @@ MAX_OUTPUT_CHARS = 20_000
 DEFAULT_CALL_DEADLINE_S = 300.0
 # run_command's own timeout_s plus this, so CODE V's CommandTimeout fires first.
 COMMAND_DEADLINE_GRACE_S = 30.0
+NOT_ENDED = ("codev-mcp could not tell for certain which CODE V process is the one it started, so it ended none: a "
+             "cvgui.exe without a window that stays in Task Manager holds a licence seat until you end it.")
 START_GIVEN_UP = "This start took too long and was given up on."
 # After asking a long command to stop: how long to watch it end, and when to
 # conclude that CODE V missed the request (see async_stop).
@@ -182,7 +184,7 @@ class CodeVEngine:
         com_factory: Callable[[type], Any] | None = None,
         locator_factory: Callable[[int, type], Any] | None = None,
         call_deadline_s: float = DEFAULT_CALL_DEADLINE_S,
-        kill_codev: Callable[[Any, set[int]], None] | None = None,
+        kill_codev: Callable[[Any, dict[int, int]], None] | None = None,
     ) -> None:
         # com_factory replaces win32com in tests: it is called with the event
         # handler class and returns an object that behaves like CodeV.Application.
@@ -193,7 +195,8 @@ class CodeVEngine:
         # kill_codev(cv, pids) ends a hung background CODE V; tests replace it.
         self.call_deadline_s = call_deadline_s
         self._kill_codev = kill_codev or _end_processes
-        self._codev_pids: set[int] = set()  # the cvgui.exe processes this session started
+        # The cvgui.exe this session started, {pid: creation time}; empty if none can be shown to be ours.
+        self._codev_pids: dict[int, int] = {}
         self._starting: dict[str, Any] | None = None  # {"cv": ...} while CODE V is being started
         # "background": a hidden session this server starts and stops.
         # "attached": the user's own CODE V window, reached through CVLocator.
@@ -450,7 +453,7 @@ class CodeVEngine:
                 "this command may still finish there: finish or cancel it in CODE V. Until the window answers, other "
                 "calls are not run; detach_from_window ends the connection.")}
         starting = self._starting is not None
-        self._end_session()
+        left = {} if self._end_session() else {"codev_left_running": NOT_ENDED}
         try:
             future.result(timeout=UNWIND_S)  # the stuck call fails once CODE V is gone
         except Exception:
@@ -461,18 +464,21 @@ class CodeVEngine:
         if starting:
             lens = (f" The lens is still saved in snapshot {self._idle_label!r} and comes back with the next start."
                     if self._idle_label else "")
-            return {"ok": False, "timed_out": True, "error_detail": (
-                f"CODE V did not finish starting within {seconds} s, so codev-mcp ended it. The next call tries to "
-                f"start it again; if that fails too, check the licence server and call diagnose.{lens}")}
-        return {"ok": False, "timed_out": True, "session_restarted": True, "error_detail": (
-            f"CODE V did not answer within {seconds} s, so codev-mcp ended it to free the server and the licence "
+            return {"ok": False, "timed_out": True, **left, "error_detail": (
+                f"CODE V did not finish starting within {seconds} s, so codev-mcp {gave_up(left)}. The next call tries "
+                f"to start it again; if that fails too, check the licence server and call diagnose.{lens}")}
+        return {"ok": False, "timed_out": True, "session_restarted": True, **left, "error_detail": (
+            f"CODE V did not answer within {seconds} s, so codev-mcp {gave_up(left)} to free the server and the licence "
             "seat. The lens in that session is lost and the next call starts a new session: restore your work with "
             "restore_snapshot (list_snapshots shows the saved ones) or open_lens.")}
 
-    def _end_session(self) -> None:
-        """Give up on the background session, or on one still starting, and end its CODE V."""
+    def _end_session(self) -> bool:
+        """Give up on the background session, or on one still starting, and end its CODE V.
+
+        False if no process can be shown to be its CODE V, so none is ended.
+        """
         self._generation += 1  # calls waiting for this session must not run in the next one
-        cv, pids = self._cv, set(self._codev_pids)
+        cv, pids = self._cv, dict(self._codev_pids)
         if self._starting is not None:
             cv = self._starting["cv"]  # the idle snapshot is not restored yet: keep its label
         else:
@@ -480,13 +486,14 @@ class CodeVEngine:
         self._cv = self._starting = None  # the next call starts a new session
         self._notice = None
         self._forget_output()
-        self._codev_pids = set()
+        self._codev_pids = {}
         if self._com_factory is None:
             orphans.clear()
         try:
             self._kill_codev(cv, pids)
         except Exception:
             pass
+        return bool(pids) or self._com_factory is not None
 
     def _forget_output(self) -> None:
         self._last_output = None
@@ -510,7 +517,8 @@ class CodeVEngine:
                     continue  # try again on the next tick
                 if r.get("timed_out") and not self._idle_label:
                     self._notice = {
-                        "event": "CODE V did not answer while being released after idle time, so codev-mcp ended it.",
+                        "event": "CODE V did not answer while being released after idle time, so codev-mcp "
+                                 f"{gave_up(r)}.",
                         "lens": "The lens in that session is lost: list_snapshots shows the saved ones for "
                                 "restore_snapshot, or use open_lens.",
                     }
@@ -544,7 +552,7 @@ class CodeVEngine:
         finally:
             self._cv = None
             self._last_output = None
-            self._codev_pids = set()
+            self._codev_pids = {}
             if self._com_factory is None:
                 orphans.clear()
         self._idle_label = label
@@ -596,9 +604,9 @@ class CodeVEngine:
             LOGGER.info("licence variables missing from the environment, taken from Windows: %s",
                         ", ".join(restored_vars))
         reaped = orphans.reap() if self._com_factory is None else []
-        before = procs.pids("cvgui.exe") if self._com_factory is None else set()
+        before = ownership.running() if self._com_factory is None else {}
         cv = None
-        pids: set[int] = set()
+        pids: dict[int, int] = {}
         generation = self._generation
         self._starting = starting = {"cv": None}
         try:
@@ -619,7 +627,7 @@ class CodeVEngine:
             # can hang: a call that gives up on the start must be able to end it, and
             # so must the next server if this one dies meanwhile.
             if self._com_factory is None:
-                pids = procs.pids("cvgui.exe") - before
+                pids = ownership.of_connection(cv, before)
             if self._generation != generation:
                 raise RuntimeError(START_GIVEN_UP)
             starting["cv"] = cv
@@ -631,9 +639,6 @@ class CodeVEngine:
             # Default is 256 KB; a full LIS of a large lens can exceed it.
             cv.MaxTextBufferSize = 4_000_000
             cv.StartCodeV()
-            if self._com_factory is None and not pids and self._generation == generation:
-                self._codev_pids = pids = procs.pids("cvgui.exe") - before  # it was slow to appear
-                orphans.record(pids)
             # StartCodeV returns even when the licence checkout failed, leaving a
             # session that silently ignores commands. Probe it before trusting it.
             try:
@@ -645,14 +650,19 @@ class CodeVEngine:
                 raise RuntimeError(
                     "CODE V started but is not usable (see errors; usually a licence problem)."
                 )
+            if self._com_factory is None:
+                noted, pids = pids, ownership.of_session(cv, before, pids)
             if self._generation != generation:
                 raise RuntimeError(START_GIVEN_UP)
+            if self._com_factory is None and pids != noted:
+                self._codev_pids = pids
+                orphans.record(pids)
         except Exception as exc:
             LOGGER.warning("CODE V failed to start: %s", clip(_describe(exc)))
             self._abandon_start(cv, pids)
             if self._generation == generation:  # else these belong to a later start
                 self._starting = None
-                self._codev_pids = set()
+                self._codev_pids = {}
                 if self._com_factory is None:
                     orphans.clear()
             raise
@@ -686,12 +696,11 @@ class CodeVEngine:
         if not same_lens:
             self.session_id += 1
 
-    def _abandon_start(self, cv: Any, pids: set[int]) -> None:
+    def _abandon_start(self, cv: Any, pids: dict[int, int]) -> None:
         """Undo a failed start so it leaves no cvgui/codevm running (see procs.py).
 
-        ``pids`` are the cvgui.exe processes that appeared while COM launched
-        this one. A CODE V started by another program in that moment would also
-        match; that window is short and only matters when a start fails.
+        ``pids`` is the cvgui.exe this start launched, if it can be shown to be
+        (ownership.py). Any other is left alone.
         """
         if cv is not None:
             for close in (getattr(cv, "StopCodeV", None), getattr(cv, "close", None)):
@@ -705,8 +714,7 @@ class CodeVEngine:
             return
         gc.collect()
         time.sleep(1.0)
-        for pid in pids & procs.pids("cvgui.exe"):
-            procs.terminate_tree(pid)
+        _end_processes(None, pids)
 
     # -- session -----------------------------------------------------------
 
@@ -738,7 +746,7 @@ class CodeVEngine:
                 self._cv.StopCodeV()
             finally:
                 self._cv = None
-                self._codev_pids = set()
+                self._codev_pids = {}
                 self._forget_output()
                 if self._com_factory is None:
                     orphans.clear()
@@ -1055,7 +1063,8 @@ class CodeVEngine:
 
         r = self._run(fn, STOP_DEADLINE_S)
         if r.get("timed_out") and r.get("session_restarted"):
-            r["error_detail"] = ("CODE V did not act on the request to stop the run, so codev-mcp ended it. The run's "
+            r["error_detail"] = ("CODE V did not act on the request to stop the run, so codev-mcp "
+                                 f"{gave_up(r)}. The run's "
                                  "result and the lens in that session are lost: restore the snapshot taken before the "
                                  "run with restore_snapshot (see list_snapshots), or use open_lens.")
         return r
@@ -1138,10 +1147,15 @@ class Ops:
         return value, self._log.discard_warnings(w0, warning) > 0
 
 
-def _end_processes(cv: Any, pids: set[int]) -> None:
-    """End the CODE V processes a background session started (see procs.py)."""
-    for pid in pids:
-        procs.terminate_tree(pid)
+def _end_processes(cv: Any, pids: dict[int, int]) -> None:
+    """End the CODE V a background session started, if it is still running (see procs.py)."""
+    for pid, created in pids.items():
+        procs.terminate_tree(pid, created)
+
+
+def gave_up(result: dict) -> str:
+    """What codev-mcp did with a CODE V that did not answer, from the result that says so."""
+    return "gave up on it without ending it (see codev_left_running)" if "codev_left_running" in result else "ended it"
 
 
 def _looks_disconnected(text: str) -> bool:
