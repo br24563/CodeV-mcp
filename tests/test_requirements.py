@@ -192,6 +192,20 @@ def not_checked(r):
     return row["not_checked"][0]["reason"]
 
 
+def test_an_item_codev_refuses_is_named_with_its_error_once(eng):
+    real = eng.fake.EvaluateExpression
+
+    def evaluate(expression):
+        if expression == "(OAL Z1)":
+            eng.fake._events.OnCodeVError("Error: Invalid Surface qualifier for OAL.")
+            return 0.0
+        return real(expression)
+
+    eng.fake.EvaluateExpression = evaluate
+    reason = not_checked(check(eng, {"quantity": "overall_length", "max": 100}))
+    assert "(OAL Z1)" in reason and reason.count("Invalid Surface qualifier") == 1
+
+
 def test_a_field_that_cannot_be_measured_stops_a_pass(eng):
     eng.fake.rms[1, 3] = -1.0
     r = check(eng, {"quantity": "rms_wavefront", "max": 0.2})
