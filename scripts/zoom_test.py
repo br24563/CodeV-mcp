@@ -115,6 +115,10 @@ def build() -> None:
     check("the summary has the first order at each position", [x["title"] for x in s["by_zoom"]] == ["wide", "mid; it's !", "tele"]
           and close([x["efl"] for x in s["by_zoom"]], [value(f"(EFL Z{z})") for z in (1, 2, 3)]), s.get("by_zoom"))
 
+    lens = written()
+    shown = {z: server.plot("layout", zoom=z)[0] for z in (None, 2)}
+    check("a layout of every position, or of one, and the lens identical", [len(p["images"]) for p in shown.values()] == [3, 1]
+          and not server.plot("layout", zoom=4)[0]["ok"] and written() == lens, shown)
     r = zoom(changes=[{"parameter": "thickness", "surface": 2, "value": 6.5, "position": 2}])
     check("one position changes and the others stay", r["ok"] and zoomed()[("thickness", 2)] == [5.0, 6.5, 7.0], r)
     check("the image distance that followed is reported", [x["parameter"] for x in r.get("also_changed", [])] == ["thickness"]

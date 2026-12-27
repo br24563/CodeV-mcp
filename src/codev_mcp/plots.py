@@ -18,8 +18,9 @@ from __future__ import annotations
 import io
 import os
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from codev_mcp.engine import CodeVEngine, Ops
 from codev_mcp.inputs import plot_settings_error
@@ -49,16 +50,37 @@ def _prune(folder: Path) -> None:
         f.unlink(missing_ok=True)
 
 
-def _wait_for(path: Path, timeout_s: float = 20.0) -> bool:
-    """Wait until ``path`` exists and its size has stopped changing."""
-    deadline, last = time.time() + timeout_s, -1
+def _wait_for(folder: Path, stem: str, timeout_s: float = 20.0) -> None:
+    """Wait until the image ``stem`` exists and has stopped growing.
+
+    A drawing of several pages, such as one per zoom position, becomes
+    ``stem_P1``, ``stem_P2`` and so on; nothing says how many, so those must be
+    quiet for longer.
+    """
+    deadline, last, since = time.time() + timeout_s, {}, time.time()
     while time.time() < deadline:
-        size = path.stat().st_size if path.is_file() else -1
-        if size > 0 and size == last:
-            return True
-        last = size
+        sizes = {p.name: p.stat().st_size for p in folder.glob(f"{stem}*.png")}
+        if sizes != last:
+            last, since = sizes, time.time()
+        elif sizes and all(sizes.values()) and time.time() - since >= (0.3 if f"{stem}.png" in sizes else 1.5):
+            return
         time.sleep(0.3)
-    return path.is_file()
+
+
+@contextmanager
+def _only(ops: Ops, zoom: int | None) -> Iterator[None]:
+    """Have CODE V's options use one zoom position; afterwards, those they used before."""
+    count = int(ops.cv.ZoomCount)
+    if zoom is None or count == 1:
+        yield
+        return
+    active = [float(ops.eva(f"(POS Z{z})")) != 0 for z in range(1, count + 1)]
+    say = lambda want: ops.cmd("; ".join(f"POS Z{z} {'YES' if on else 'NO'}" for z, on in enumerate(want, 1)))  # noqa: E731
+    try:
+        say([z == zoom for z in range(1, count + 1)])
+        yield
+    finally:
+        say(active)
 
 
 def _shrink(path: Path, max_pixels: int) -> tuple[bytes, list[int], list[int]]:
@@ -73,7 +95,7 @@ def _shrink(path: Path, max_pixels: int) -> tuple[bytes, list[int], list[int]]:
         return buf.getvalue(), full, list(im.size)
 
 
-def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int) -> dict:
+def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int, zoom: int | None = None) -> dict:
     """Render one plot. Returns the envelope plus ``images``: [(png bytes, info)]."""
     if kind not in KINDS:
         return {"ok": False, "error_detail": f"kind must be one of {sorted(KINDS)}."}
@@ -98,6 +120,13 @@ def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int
         rel = os.path.join("plots", stem)
 
     def fn(ops: Ops) -> dict:
+        if zoom is not None and not 1 <= zoom <= int(ops.cv.ZoomCount):
+            return {"ok": False, "kind": kind, "error_detail": f"There is no zoom position {zoom}: they go from 1 to "
+                    f"{int(ops.cv.ZoomCount)}."}
+        with _only(ops, zoom):
+            return draw(ops)
+
+    def draw(ops: Ops) -> dict:
         errors: list[str] = []
         if route == "legacy":
             plt = folder / f"{stem}.plt"
@@ -111,7 +140,7 @@ def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int
             if plt.is_file() and plt.stat().st_size > 0:
                 errors += ops.cmd(f'GCV PNG "{rel}.plt"')["errors"]
                 # GCV returns before the PNG is written (about 2 s for a layout).
-                _wait_for(folder / f"{stem}.png")
+                _wait_for(folder, stem)
             plt.unlink(missing_ok=True)
         else:
             r = ops.cmd(f'WGF PNG "{rel}.png" 1600 1200')

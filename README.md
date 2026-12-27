@@ -254,10 +254,31 @@ surface, all or nothing: if any part fails, the lens is put back.
   but not changed.
 - A change of type that would lose coefficients is refused unless `discard` is
   true. Solves and pickups must survive every change.
-- Zoomed and picked-up values are shown but not changed: a plain CODE V command
-  would overwrite every zoom position, or be ignored.
+- Picked-up values are shown but not changed, because CODE V would ignore the
+  new value. Zoomed ones are for `set_zoom`.
 - The result gives the sag at the edge of the clear aperture, and where the next
   surface went, so that a wrong sign or power shows up at once.
+
+**Zoom positions.** `set_zoom` does all of it: how many positions there are,
+which values differ between them, and their titles.
+
+- One call can turn a fixed lens into a zoom: the number of positions, a
+  thickness for each at the gaps that move, an image solve at every position,
+  and a field or f-number for each. It is all or nothing, and read back at every
+  position, with the focal length of each.
+- A value can change at one position and stay at the others, or be made the same
+  everywhere again. What that gives up is listed, and so is every value of a
+  position that is removed.
+- No other tool overwrites a zoomed value. A plain CODE V command sets it at
+  every position without a word, so `set_surface`, `set_asphere`,
+  `set_decenter`, `set_fields`, `set_wavelengths`, `set_aperture`, `set_stop`
+  and `replace_glass` refuse and name `set_zoom`. Values that are not zoomed
+  still change as before, at every position.
+- CODE V holds a constraint at zoom position 1 unless it names another, and
+  its paraxial image solve acts there only unless it is zoomed. The results say
+  so when it applies.
+- CODE V has no weight for a position as a whole. `optimize` takes
+  `zoom_weights` and multiplies the field weights with them for that run.
 
 **Reversing a system.** `reverse_system` runs CODE V's own reverse macro, then
 corrects and checks it, because the macro drops solves and pickups without a
@@ -403,30 +424,31 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `run_command` | Run command-line text, return the listing |
 | `evaluate` | Evaluate a database item or expression, e.g. `(EFL)` |
 | `open_lens` / `save_lens` | Restore or save a lens |
-| `get_system_summary` | Title, EFL, f-number, wavelengths, fields |
-| `get_surface_table` | Radius, thickness, glass, semi-diameter per surface; which reflect; and, where there is one, its asphere (type, conic, coefficients) and its decenter and tilt |
-| `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed |
+| `get_system_summary` | Title, EFL, f-number, wavelengths, fields; for a zoom lens the focal length, f-number and length at each position |
+| `get_surface_table` | Radius, thickness, glass, semi-diameter per surface; which reflect; and, where there is one, its asphere (type, conic, coefficients), its decenter and tilt, and its values at each zoom position |
+| `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed; for a zoom lens its positions, their titles, and every value that differs between them |
 | `set_fields` / `set_wavelengths` / `set_aperture` | Change them, confirmed by read-back; vignetting is recomputed when fields change |
 | `set_surface` | Change radius, thickness, glass or clear aperture, or make a surface a mirror and back; confirmed by read-back |
 | `set_asphere` | Make a surface a conic, an even or odd asphere, a Forbes Qbfs or Qcon, or a sphere again; set its conic and coefficients. Confirmed by read-back, with the sag |
 | `set_decenter` | Decenter and tilt a surface, and choose what follows it: basic, decenter-and-return, bend (fold mirror), reverse, return. Confirmed by read-back, with the next surface's position |
+| `set_zoom` | Set the number of zoom positions, copy or remove some, title them; give radii, thicknesses, glasses, apertures, aspheres, tilts, fields, weights, vignetting, stop or f-number a value per position, change one, or make it the same again. Read back at every position, with what was given up |
 | `reverse_system` | Turn the whole system end for end with CODE V's macro, keeping the light cone: aperture, fields, vignetting, stop and wavelengths before and after. Every statement and every reference ray is checked against the original; otherwise the lens is put back |
 | `replace_glass` | Change one glass for another on several surfaces in one call, by surface numbers or wherever the old glass is; confirmed by read-back, all or nothing |
-| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses, glasses, conics, aspheric coefficients, decenters and tilts, all or nothing; list every variable (grating and per-zoom ones too), couplings and solves |
+| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses, glasses, conics, aspheric coefficients, decenters and tilts, at every zoom position or chosen ones, all or nothing; list every variable (grating and per-zoom ones too), couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error per field, nominal or best focus, with Strehl from the PSF and (where valid) the Maréchal estimate |
 | `get_field_aberrations` | Distortion, sagittal and tangential field curves and astigmatism every 10% of the field |
 | `get_mtf` | Modulation and diffraction limit per field and frequency, azimuths 0 (radial) and 90 (tangential). Frequencies at the image, or at the object of a finite-conjugate system, converted with the real magnification at each field, which every row gives |
 | `get_mtf_through_focus` | MTF over a range of focus: best focus per field, the best compromise over the fields, and the depth of focus at a modulation you give; or the depth of field, by moving a finite object. Leaves the lens as it was |
-| `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
+| `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images, at every zoom position or one |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
 | `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, edge and centre thickness, magnification, MTF (at image or object frequencies), depth of focus, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
 | `check_requirements` | The current lens against its requirements: pass, fail or not checked for each, with the value, the margin and the worst field and zoom position, and an overall verdict |
 | `compare_versions` | Snapshots and the current lens side by side on the same requirements. The session's lens is put back afterwards |
 | `check_manufacturability` | Centre and edge thickness and sag of every element, and the air gaps; what is impossible, beyond a limit or near it, with the margin; clear diameters that grew since a snapshot; what could not be judged |
-| `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights. Reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations |
+| `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights. Reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations. On a zoom lens: a constraint and a weight for each position, and focal length and spots before and after at each |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions. Confirmed by read-back, all or nothing |
 | `tolerance_analysis` | TOR on RMS wavefront or MTF, in sensitivity mode (the lens's tolerances) or inverse mode (a full budget that `set_tolerances` accepts). Gives per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most. Leaves the lens's tolerances as they were |

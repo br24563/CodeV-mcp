@@ -130,6 +130,18 @@ async def main() -> int:
             ok &= [r["surface"] for r in table if "shape" in r or "decenter" in r] == [3]
             ok &= (await call("set_decenter", surface=3, kind="none"))["ok"]
 
+            # A zoom there and back, and an edit that would have overwritten it.
+            zo = await call("set_zoom", positions=2, titles=["wide", "tele"],
+                            changes=[{"parameter": "thickness", "surface": 2, "values": [5.4, 6]},
+                                     {"parameter": "paraxial_image_solve", "value": True}])
+            ok &= zo["ok"] and zo["first_order"]["after"][0]["efl"] != zo["first_order"]["after"][1]["efl"]
+            zoom = (await call("get_system_data"))["zoom"]
+            ok &= zoom["titles"] == ["wide", "tele"] and {"parameter": "thickness", "surface": 2, "values": [5.4, 6.0]} in zoom["values"]
+            ok &= (await call("set_surface", surface=2, thickness=5.5))["ok"] is False
+            zo = await call("set_zoom", positions=1)
+            ok &= zo["ok"] and zo["zoom"] is None and zo["lost"]["positions"][0]["title"] == "tele"
+            ok &= "zoom" not in await call("get_system_data")
+
             ok &= (await call("run_command", command="thi s2 5.5"))["ok"]
             ok &= (await call("evaluate", expression="(THI S2)")).get("value") == 5.5
             # A bad database item must come back as a failure, not a stale value.

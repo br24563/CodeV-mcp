@@ -48,6 +48,14 @@ _Avoid_: availability code (the catalog's own), status
 What a decentered or tilted surface does to those after it: basic (they follow), decenter-and-return (they do not), bend (they follow the reflected axis), reverse (undoes a basic one) or return (back in line with an earlier surface).
 _Avoid_: decenter type, and "return" for decenter-and-return
 
+**Zoom position**:
+One of the configurations a lens can be in, numbered from 1. A lens with one position is not zoomed.
+_Avoid_: configuration (in tool names), zoom state
+
+**Zoomed value**:
+A value with one entry per **Zoom position**, even if they are equal for now. Every other value is the same at all of them.
+_Avoid_: multi-configuration operand
+
 **Focus shift**:
 How far the image surface, or the object, is moved from where it is now, positive away from the lens. The **Depth of focus** is the range of it, for the image, over which the MTF stays at or above a threshold; for the object it is the depth of field.
 _Avoid_: defocus (CODE V's own value on the image surface), DOF

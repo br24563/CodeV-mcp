@@ -88,6 +88,7 @@ change before opening a pull request, and say which you ran. All but
 | `asphere_test` | `set_asphere` and `set_decenter` by their physics: a parabolic mirror's axial spot, sags against the surface equations worked out in the script, a 45 degree fold mirror, the signs of the tilts. Every type and kind undone leaves the lens identical, and so does every refusal. `optimize` finds the parabola from a sphere. `--sweep` compares the shapes and decenters of every sample lens with CODE V's database and listing (`--sweep 1/2` and `2/2` side by side) |
 | `focus_test` | `get_mtf_through_focus` against `get_mtf` with the image or the object moved by hand, in image and object space; the best focus against its neighbours, the depth against its threshold, the direction on a parabolic mirror; object-space magnifications against chief rays traced in the script; both quantities in the spec sheet. The lens is identical after each. `--sweep` does a short curve on every sample lens (`--sweep 1/2` and `2/2` side by side) |
 | `reverse_test` | `reverse_system` twice on six lenses, against the original; wavefront error in reverse at finite distances; tolerances, variables, couplings and apertures on their surfaces; refusals, and CODE V stopping halfway, that leave the lens identical. `--sweep` reverses every sample lens twice (`--sweep 1/3`, `2/3` and `3/3` side by side) |
+| `zoom_test` | `set_zoom` on the Cooke triplet made into a zoom, edited, and taken back to the lens it was; every kind of value zoomed, changed at one position and made the same again; the refusals of the other tools, each leaving the lens identical; `optimize` with a different focal length at each position, weights, and variables at chosen positions. The parts can run side by side (`zoom_test.py build`). `--sweep` compares every zoomed sample lens with CODE V's listing (`--sweep 1/5` to `5/5` side by side) |
 | `plot_test` | Every plot kind, from a deliberately long folder path |
 | `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names, lens notices and the list of variables. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
@@ -175,6 +176,10 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/shapes.py`: each surface's asphere and decenter, read from the
   lens written as commands
 - `src/codev_mcp/shape_edits.py`: `set_asphere` and `set_decenter`
+- `src/codev_mcp/zooms.py`: what is zoomed, and the refusal for edits that would
+  overwrite it at every position. A new tool that changes a value calls
+  `zooms.refusal` first
+- `src/codev_mcp/zoom_edits.py`: `set_zoom`
 - `src/codev_mcp/sysdata.py`: fields, wavelengths and aperture
 - `src/codev_mcp/apertures.py`: warnings for user apertures that override the
   aperture specification

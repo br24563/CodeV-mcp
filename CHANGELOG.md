@@ -68,6 +68,18 @@ described in the README's Support section.
   again, confirmed by read-back. It names the thicknesses whose sign goes
   against the light after that, and the glass that the change dropped.
   `get_surface_table` shows which surfaces reflect.
+- **Zoom positions.** `set_zoom` sets the number of zoom positions, copies,
+  removes and titles them, and gives a value to each: radii, thicknesses,
+  glasses, clear apertures, aspheres, tilts, fields, weights, vignetting, stop,
+  aperture and the paraxial image solve. It changes one position without the
+  others, makes a value the same everywhere again, and lists what is lost.
+- `get_system_data` lists the zoom positions, their titles and every value that
+  differs between them; `get_surface_table` has them per surface, and
+  `get_system_summary` the focal length and f-number at each position.
+- `optimize` takes `zoom_weights`, and reports focal length and spots before and
+  after at every position, and each constraint's position and value before.
+  `set_variables` takes `zooms` to vary a value at chosen positions, and `plot`
+  takes `zoom` to draw one position.
 
 ### Changed
 
@@ -75,6 +87,9 @@ described in the README's Support section.
   put back as it was. It kept the changes before the failed one.
 - `check_manufacturability` measures the edges of elements with odd, Qbfs and
   Qcon aspheres. It listed them as not judged.
+- `set_surface`, `set_fields`, `set_wavelengths`, `set_aperture`, `set_stop` and
+  `replace_glass` refuse a value that is zoomed and name `set_zoom`. They
+  overwrote it at every zoom position.
 
 ### Fixed
 
