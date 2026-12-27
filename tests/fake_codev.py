@@ -69,6 +69,11 @@ class FakeCodeV:
         self._macro: dict[str, float] = {}  # Macro-PLUS globals, by upper-case name
         self.real_files = False  # True: SAV writes the lens and RES brings it back
         self.mtf: dict[tuple, float] = {}  # (zoom, field, frequency, azimuth): modulation (default 0.5; below 0 fails)
+        # Optional callable(zoom, field, frequency, azimuth, this object): modulation, where it depends on the focus.
+        self.mtf_at = None
+        # Where the chief ray from an object point meets the image; None: it fails.
+        self.project = lambda x, y: (-0.5 * x, -0.5 * y)
+        self._ray: dict[str, float] = {}  # the last ray traced
         self.rms: dict[tuple[int, int], float] = {}  # (zoom, field): RMS wavefront (default 0.1; below 0 fails)
         # object, two surfaces of one element, image
         self.surfaces = [
@@ -135,7 +140,7 @@ class FakeCodeV:
         prefixes = {"ANG": "AN", "OBJ": "OB", "IMG": "IM", "RIH": "RI"}
         if e == "(TYP FLD)":
             return self.field_type
-        if e == "(REF)":
+        if e in ("(REF)", "(REF Z1)"):
             return float(self.ref)
         if e == "(DIM)":
             return "M"
@@ -162,7 +167,7 @@ class FakeCodeV:
     def _system_command(self, up: str) -> bool:
         types = {"AN": "ANG", "OB": "OBJ", "IM": "IMG", "RI": "RIH"}
         nums = lambda s: [float(v) for v in s.split()]  # noqa: E731
-        if m := re.fullmatch(r"(X|Y)(AN|OB|IM|RI) ([-\d. ]+)", up):
+        if m := re.fullmatch(r"(X|Y)(AN|OB|IM|RI) ([-\d.E ]+)", up):
             values = nums(m.group(3))
             if m.group(1) == "Y":
                 if len(values) != len(self.fy) or types[m.group(2)] != self.field_type:
@@ -232,6 +237,9 @@ class FakeCodeV:
             return self._last
         if e in self.values:
             self._last = self.values[e]
+            return self._last
+        if e in self._ray:
+            self._last = self._ray[e]
             return self._last
         if e in self._macro:
             self._last = self._macro[e]
@@ -331,8 +339,17 @@ class FakeCodeV:
         return a["thi"] - self._sag(k, a.get("sd", 5.0)) + self._sag(k + 1, b.get("sd", 5.0))
 
     def MTF_1FLD(self, *args: Any) -> Any:  # noqa: N802
-        value = self.mtf.get(tuple(args[:4]), 0.5)
+        value = self.mtf_at(*args[:4], self) if self.mtf_at else self.mtf.get(tuple(args[:4]), 0.5)
         return {"Result": -1.0 if value < 0 else 0.0, "Output": [value, 0.0, 0.0, 0.9]}.__getitem__
+
+    def RAYRSI(self, zoom: int, wavelength: int, field: int, reference: int, ray: list[float]) -> float:  # noqa: N802
+        """The chief ray of a field, from the object as heights. The position on a surface is then a database item."""
+        x, y = self.fx[field - 1], self.fy[field - 1]
+        end = self.project(x, y)
+        if end is None:
+            return 3.0  # the surface it fails at
+        self._ray = {"(X S0)": x, "(Y S0)": y, "(X SI)": end[0], "(Y SI)": end[1]}
+        return 0.0
 
     def RMS_1FLD(self, *args: Any) -> Any:  # noqa: N802
         self._release_held()
@@ -394,6 +411,10 @@ class FakeCodeV:
             if self.real_files:
                 with open(text.strip()[4:].strip().strip('"'), "rb") as fh:
                     self.__dict__.update(pickle.loads(fh.read()))
+            return "Command End:\r\n"
+        if up == "PIM NO" or up.startswith("DEL SOL "):
+            self.values = {k: v for k, v in self.values.items() if not k.startswith("(TYP SOL ") or (
+                v != "PIM" if up == "PIM NO" else k[9:-1] != up[8:])}
             return "Command End:\r\n"
         if up.startswith("GBL "):
             return "Command End:\r\n"

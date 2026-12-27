@@ -12,8 +12,10 @@ Macro-PLUS Reference Manual (RMSSPOT).
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
+from codev_mcp import magnification, snapshots
 from codev_mcp.apertures import warn_stop_aperture
 from codev_mcp.engine import CodeVEngine, Ops
 
@@ -191,6 +193,13 @@ def _psf_strehl(cv: Any, zoom: int, field: int, wavelength: int) -> float | None
     return value if 0.0 <= value <= 1.0 else None
 
 
+OBJECT_SPACE_NOTE = (
+    " Each frequency was divided by `magnification`, the real one at that field and azimuth, from chief rays at the "
+    "reference wavelength; `image_frequency` is the result. Distortion makes it differ from paraxial_magnification, and "
+    "along the field by about three times as much as across it."
+)
+
+
 def mtf_in(
     ops: Ops,
     frequencies: list[float],
@@ -198,38 +207,55 @@ def mtf_in(
     fields: list[int] | None,
     diffraction: bool,
     nrd: int,
+    object_space: Path | None = None,
 ) -> dict:
+    """``object_space`` takes the frequencies in object space. It is where a copy of the lens can be kept meanwhile."""
     cv = ops.cv
     _check(cv, zoom)
     if not frequencies:
         raise ValueError("Give at least one spatial frequency.")
+    wanted, local = _fields(cv, fields), {}
+    if object_space:
+        if not all(float(f) > 0 for f in frequencies):
+            raise ValueError("Frequencies in object space must be above 0.")
+        if reason := magnification.refusal(ops, zoom):
+            return {"ok": False, "error_detail": reason}
+        measured = magnification.local_in(ops, object_space, zoom, wanted)
+        if "magnifications" not in measured:
+            return measured
+        local = measured["magnifications"]
     warn_stop_aperture(ops, zoom)
     afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
     unit = ANGLE_UNITS.get(str(cv.EvaluateExpression("(ADM)")).strip().upper(), "angular unit")
     kind = MTF_DIF if diffraction else MTF_GEO
     rows = []
-    for f in _fields(cv, fields):
+    for f in wanted:
         for freq in frequencies:
             row: dict[str, Any] = {"field": f, "frequency": float(freq)}
             for azimuth in (0.0, 90.0):
-                res = cv.MTF_1FLD(zoom, f, float(freq), azimuth, nrd, kind, MTF_SIW, 0)
+                m = local[f][int(azimuth)] if local else 1.0
+                res = cv.MTF_1FLD(zoom, f, float(freq) / m, azimuth, nrd, kind, MTF_SIW, 0)
                 key = f"azimuth_{int(azimuth)}"
                 if float(res("Result")) < 0:
                     row["error"] = f"calculation failed at azimuth {int(azimuth)}" + (
-                        f" (afocal: {freq} cycles per {unit} may be beyond the cutoff)" if afocal else "")
+                        f" (afocal: {freq} cycles per {unit} may be beyond the cutoff)" if afocal else "") + (
+                        f" ({freq / m:.6g} cycles/mm at the image may be beyond the cutoff)" if local else "")
                     break
                 out = res("Output")
                 row[key] = {"modulation": float(out[0]), "diffraction_limit": float(out[3])}
+                if local:
+                    row[key].update(image_frequency=float(freq) / m, magnification=m)
             rows.append(row)
     return _finish(
         rows,
         zoom=zoom,
         type="diffraction" if diffraction else "geometrical",
-        frequency_units=f"cycles per {unit} (afocal system)" if afocal else "cycles/mm at the image",
+        **({"frequency_units": "cycles/mm in object space", "paraxial_magnification": magnification.paraxial(ops, zoom)}
+           if local else {"frequency_units": f"cycles per {unit} (afocal system)" if afocal else "cycles/mm at the image"}),
         note="Polychromatic, sine-wave object, nominal focus. Azimuth is the "
         "orientation of the spatial frequency at the image, in degrees. For fields "
         "along Y, azimuth 0 is radial (R) and 90 is tangential (T), matching CODE V's "
-        "MTF chart.",
+        "MTF chart." + (OBJECT_SPACE_NOTE if local else ""),
     )
 
 
@@ -240,8 +266,11 @@ def mtf(
     fields: list[int] | None,
     diffraction: bool,
     nrd: int,
+    object_space: bool = False,
 ) -> dict:
-    return engine.with_ops(lambda ops: mtf_in(ops, frequencies, zoom, fields, diffraction, nrd))
+    copy = snapshots.attempt_copy(engine, "before-mtf") if object_space else None
+    r = engine.with_ops(lambda ops: mtf_in(ops, frequencies, zoom, fields, diffraction, nrd, copy))
+    return snapshots.name_copy(r, copy) if copy else r
 
 
 # -- field curves and distortion (FIE) -------------------------------------------
