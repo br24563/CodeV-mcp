@@ -241,6 +241,11 @@ def _light(ops: Ops, zoom: int, last: int) -> _Light:
     )
 
 
+def _settle(ops: Ops) -> None:
+    """After a ray that failed: CODE V can say why with the call after it, which must not be one that matters."""
+    ops.soft(lambda: ops.eva("(STO)"))
+
+
 def _rays(ops: Ops, zooms: int, last: int, stop: int) -> list[_Ray]:
     """The reference rays. One that fails is left out, but every chief ray is needed."""
     out = []
@@ -257,7 +262,9 @@ def _rays(ops: Ops, zooms: int, last: int, stop: int) -> list[_Ray]:
                 ray, errors, _ = ops.soft(trace)
                 if ray and not errors:
                     out.append(ray)
-                elif r == 1:
+                    continue
+                _settle(ops)
+                if r == 1:
                     raise CodeVError(f"The chief ray of field {f} does not get through the lens as it is, so the field "
                                      f"of the reversed lens is not known: {'; '.join(dict.fromkeys(errors))}")
     return out
@@ -292,7 +299,7 @@ def _trace(ops: Ops, zoom: int, reference: int, field: int, pupil: Point, surfac
 
     point, errors, _ = ops.soft(trace)
     if errors or point is None:
-        ops.soft(lambda: ops.eva("(STO)"))  # CODE V says why a ray failed with the call after it, which must not be the next ray
+        _settle(ops)
         return None
     return point
 
@@ -399,7 +406,9 @@ def _prepare(ops: Ops, was: _Lens) -> None:
                 code = "CCY" if kind == "CUY" else "THC"
                 if (code, f"S{s}", "") not in codes:  # releasing a solve can make the value a variable
                     _run(ops, f"{code} S{s} {variables.FROZEN}")
-    for text in ("TEL NO", "WID NO", "YAN 0", "XAN 0", "VUX 0", "VLX 0", "VUY 0", "VLY 0"):
+    # An angle would move the chief ray of a finite object, which some lenses do not let through.
+    fields = ("YAN 0", "XAN 0") if was.light[0].infinite_object else ("YOB 0", "XOB 0")
+    for text in ("TEL NO", "WID NO", *fields, "VUX 0", "VLX 0", "VUY 0", "VLY 0"):
         ops.soft(lambda: ops.cmd(text))
 
 
@@ -614,8 +623,12 @@ def _set_fields_and_vignetting(ops: Ops, was: _Lens, mode: str, fields: int) -> 
             values = [zoom[f] for zoom in clean]
             zoomed = "ZOO " if len(set(values)) > 1 else ""
             _run(ops, f"{zoomed}{item} F{f + 1} " + " ".join(f"{v:.12g}" for v in (values if zoomed else values[:1])))
-    return [_name(was, r) for r in was.rays
-            if ops.soft(lambda: _number(ops, f"Y R{r.ray} F{r.field} S{was.last} Z{r.zoom}"))[1]]
+    failing = []
+    for r in was.rays:
+        if ops.soft(lambda: _number(ops, f"Y R{r.ray} F{r.field} S{was.last} Z{r.zoom}"))[1]:
+            _settle(ops)
+            failing.append(_name(was, r))
+    return failing
 
 
 def _weights(text: str, count: int) -> list[str]:
@@ -697,6 +710,7 @@ def reverse_in(ops: Ops, folder: str, copy: Path, discard: bool) -> dict[str, An
     except CodeVError:
         if not re.search(r"^ +(XDE|DAR|REV|BEN|RET|GLB)\b", text, re.MULTILINE) or _gradient(text):
             raise
+        _settle(ops)
         mode = GLOBAL
         if positions := list(_position_variables(text, was.count).values()):
             given_up.append("the variables " + ", ".join(positions) + " (the surfaces are now placed in global coordinates)")
