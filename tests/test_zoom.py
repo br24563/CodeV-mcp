@@ -344,7 +344,9 @@ def test_a_value_that_is_not_zoomed_cannot_vary_at_one_position(zoomed):
 def test_a_solve_is_protected_at_the_position_where_it_acts(zoomed):
     change({"parameter": "paraxial_image_solve", "values": [False, True, True]})
     r = vary(surface=3, parameter="thickness", vary=True, zooms=[2])
-    assert not r["ok"] and r["solve_conflicts"][0]["solve"] == "PIM"
+    assert not r["ok"] and [(c["solve"], c["zooms"]) for c in r["solve_conflicts"]] == [("PIM", [2])]
+    r = vary(surface=3, parameter="thickness", vary=True)
+    assert "zooms" not in r["solve_conflicts"][0]
     assert vary(surface=3, parameter="thickness", vary=True, zooms=[1])["ok"]
     assert {"surface": 3, "parameter": "thickness", "solve": "PIM", "zooms": [2, 3]} in server.list_variables()["solves"]
 

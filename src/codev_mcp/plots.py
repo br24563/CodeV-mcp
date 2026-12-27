@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -164,6 +165,8 @@ def render(engine: CodeVEngine, kind: str, settings: str | None, max_pixels: int
         info = {"file": str(p), "full_size": full, "returned_size": shown}
         if p.stem.rsplit("_", 1)[-1].startswith("F") and p.stem.rsplit("_", 1)[-1][1:].isdigit():
             info["field"] = int(p.stem.rsplit("_", 1)[-1][1:])
+        if at := re.search(r"_Z(\d+)(?:_F\d+)?$", p.stem):  # charts are named by position, drawings show it
+            info["zoom"] = int(at.group(1))
         images.append((data, info))
     _prune(folder)
     result["images"] = images
