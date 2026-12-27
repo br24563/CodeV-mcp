@@ -21,8 +21,8 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo, orphans, plots, reference,
-                       requirements as spec_sheets, settings, shape_edits, shapes, snapshots, support, sysdata, toldata)
+from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo, orphans, plots,
+                       reference, requirements as spec_sheets, reverse, settings, shape_edits, shapes, snapshots, support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine, collect_notices
@@ -54,6 +54,8 @@ over raw commands. `list_variables` shows what optimization would vary.
 Aspheres, conics, decenters and tilts: `get_surface_table` shows them, `set_asphere` and
 `set_decenter` change them, and `set_variables` and `optimize` can vary them. Coefficients
 are named by power of radial height (`r^4`), never by CODE V's letters.
+To turn a lens end for end use `reverse_system`, never surface by surface: it keeps the light
+cone and proves the result.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
 
 When the user says what a lens must do (focal length, MTF, distortion, length),
@@ -74,6 +76,8 @@ thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
 For image quality prefer `get_rms_spot`, `get_wavefront_error`, `get_mtf` and
 `get_field_aberrations` (distortion and field curves),
 which return numbers, over parsing listing text from SPO, WAV or MTF.
+`get_mtf_through_focus` gives best focus, depth of focus and depth of field. When a
+specification is written at the object, use `frequency_space` "object" rather than converting.
 
 To work in the user's own CODE V window (they see every step), call `attach_to_window`;
 `detach_from_window` ends the connection and leaves the window open.
@@ -693,6 +697,30 @@ def set_stop(surface: int) -> dict[str, Any]:
     return edits.set_stop(engine, surface)
 
 
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
+def reverse_system(discard: bool = False) -> dict[str, Any]:
+    """Turn the whole system end for end, so the light goes through it backwards, and prove that nothing else changed.
+
+    Runs CODE V's reverse macro and corrects what it leaves wrong. The old
+    image becomes the object: `before` and `after` give the aperture (the NA
+    the lens had at its image), fields (the image points of the old chief
+    rays), vignetting, stop, wavelengths and distances. An object at infinity
+    becomes an image at infinity, and the reverse.
+
+    All or nothing: every statement of the lens must be there again in its new
+    place, and the reference rays of every field and zoom position must pass
+    the same points of every surface (`verified`). If not, the lens is left as
+    it was and `error_detail` says what does not come through, e.g. some
+    gradient-index or non-sequential parts.
+
+    Solves and pickups cannot be taken over. The call then fails and lists them
+    in `needs_discard`; with `discard` true they go and their present values
+    stay. Ask the user first unless they said so. `rays_failing` names edge
+    rays that no longer get through from the new object points.
+    """
+    return reverse.reverse_system(engine, discard)
+
+
 # -- snapshots ----------------------------------------------------------------
 
 
@@ -802,11 +830,11 @@ def get_mtf(
     and every row gives the magnification and both frequencies. Refused for an
     object at infinity and for an afocal system.
 
-    For fields along Y,
-    azimuth 0 is radial and 90 is tangential. Each row also gives the
-    diffraction-limit modulation at that frequency. Set `diffraction` false
-    for geometrical MTF. `nrd` 0 uses CODE V's default of 60. `warnings` says
-    when a user aperture on the stop, not the EPD, FNO or NA, sets the beam.
+    For fields along Y, azimuth 0 is radial and 90 is tangential. Each row
+    also gives the diffraction-limit modulation at that frequency. Set
+    `diffraction` false for geometrical MTF. `nrd` 0 uses CODE V's default of
+    60. `warnings` says when a user aperture on the stop, not the EPD, FNO or
+    NA, sets the beam.
     """
     return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd, frequency_space == "object")
 

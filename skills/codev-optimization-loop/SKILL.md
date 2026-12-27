@@ -20,6 +20,7 @@ Each pass is: snapshot, change one thing, optimize, compare against the **baseli
 
 - Requirements are not constraints: `optimize` holds only the constraints you give it, so pass it those the design is likely to break.
 - `min_edge` in `optimize` holds CODE V's own edge thickness, each surface at its own ray footprint. The finished element's edge can be thinner: `check_manufacturability` gives both (`edge_thickness` and `codev_edge_thickness`), so leave some margin.
+- If the MTF falls short, look at `get_mtf_through_focus` before optimizing: when `all_fields` has its `best_focus` away from 0, refocusing alone gains it.
 - Solves override edits silently, and varying a solved thickness deletes its solve: check `list_variables`' `solves` before choosing a thickness.
 - A lower error function with a worse metric means the error function does not match the user's goal: change the error function type or field weights, not just the cycle count.
 - Aspheric coefficients: vary the conic or `r^4`, not both at first, as they do nearly the same and trade off against each other. Put the first asphere near the stop for spherical aberration, far from it for distortion and astigmatism. Afterwards check `sag` with `set_asphere`'s result or the `layout`, and run `check_manufacturability`: high powers can swing at the edge.
