@@ -55,10 +55,16 @@ def _stop_mismatch(ops: Ops, zoom: int) -> dict[str, Any] | None:
     return {"stop": stop, "aperture": " x ".join(f"{v:.6g}" for v in sizes), "beam": beam, "kind": kind}
 
 
+def stop_override(ops: Ops, zoom: int = 1) -> dict[str, Any] | None:
+    """The user aperture on the stop, if the analyses use it instead of the specified beam."""
+    found = _stop_mismatch(ops, zoom)
+    return None if not found or _read(ops, "(CA)") == 0 else found  # CA NO: they ignore user apertures
+
+
 def warn_stop_aperture(ops: Ops, zoom: int = 1) -> None:
     """Add a warning when a user aperture on the stop replaces the specified beam."""
-    found = _stop_mismatch(ops, zoom)
-    if not found or _read(ops, "(CA)") == 0:  # CA NO: the analyses ignore user apertures
+    found = stop_override(ops, zoom)
+    if not found:
         return
     ops.warn(
         f"The stop (surface {found['stop']}) has a user aperture of semi-diameter {found['aperture']}, {found['kind']} "

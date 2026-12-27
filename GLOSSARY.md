@@ -20,6 +20,22 @@ _Avoid_: interactive session, GUI session
 A saved copy of the lens with a fingerprint, so a restore can be checked against what was saved.
 _Avoid_: backup, checkpoint
 
+**Requirement**:
+One thing a lens must achieve, as a limit on a quantity that can be measured: a target with a tolerance, a minimum or a maximum, for some or all fields and zoom positions.
+_Avoid_: constraint (what an optimization holds), specification, goal
+
+**Spec sheet**:
+The **Requirements** recorded for one lens, known by its title, and kept across restarts.
+_Avoid_: requirement set, spec file
+
+**Not checked**:
+The state of a **Requirement** that could not be measured, or whose value is flagged unreliable. Never a pass.
+_Avoid_: skipped, unknown, N/A
+
+**Version**:
+One state of a lens that can be compared with others: a **Snapshot** or the lens in the session.
+_Avoid_: variant, revision
+
 **Reference data**:
 The manual and glass catalogs indexed from the user's own CODE V install, kept only on their machine.
 _Avoid_: reference database, docs index

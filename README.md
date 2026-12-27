@@ -8,6 +8,7 @@ own licensed install. Claude can:
 - open and edit lenses, with every change read back;
 - run analyses: spot size, wavefront, MTF, distortion and field curves;
 - optimize with typed constraints;
+- keep a lens's requirements and check any version of it against them;
 - tolerance with TOR and Monte Carlo;
 - plot the design;
 - search your CODE V manual and glass catalogs.
@@ -246,6 +247,25 @@ restore counts as successful only if the restored lens matches its
 fingerprint. `optimize` and `start_long_command` take a snapshot first, so a
 run that goes wrong can be undone. The newest 20 automatic snapshots are kept.
 
+**Requirements.** `set_requirements` records what a lens must achieve, once:
+each entry is a target with a tolerance, a minimum or a maximum, for all fields
+and zoom positions or for some. Claude then checks the lens against them after
+each change.
+
+- The requirements belong to one lens, known by its CODE V title. They are kept
+  in the data folder and never used for a lens with another title, unless you
+  say so. A lens needs a title of its own first.
+- The values are those of the other tools: MTF as from `get_mtf`, for instance.
+  They are nominal, without tolerances.
+- The verdict is a pass only if everything was measured and met. What could not
+  be measured is `not_checked`, with the reason: a ray failure, a Strehl ratio
+  or MTF that CODE V says may be wrong, the length of a lens folded by mirrors,
+  distortion without rotational symmetry, a user aperture on the stop that
+  overrides the specified beam.
+- If a field changes, a requirement on that field number is not checked until it
+  is recorded again. Other changes since then, such as the aperture, are given
+  as warnings.
+
 **The licence seat.** Any tool that needs CODE V starts a hidden background
 session, which takes one seat. With a single seat and the CODE V GUI open,
 those calls fail with a licence error; use your own window instead (below).
@@ -313,6 +333,9 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `plot` | Layout, ray fans, field curves, spot diagrams, MTF or PSF as images |
 | `save_snapshot` / `restore_snapshot` | Save the lens under a label; restore it and verify it matches |
 | `list_snapshots` / `delete_snapshot` | Manage saved snapshots |
+| `set_requirements` / `list_requirements` | Record what the lens must achieve, and read it back: focal length, f-number or NA, back focus, length, diameter, magnification, MTF, spot, wavefront, Strehl, distortion. Kept with the lens across restarts |
+| `check_requirements` | The current lens against its requirements: pass, fail or not checked for each, with the value, the margin and the worst field and zoom position, and an overall verdict |
+| `compare_versions` | Snapshots and the current lens side by side on the same requirements. The session's lens is put back afterwards |
 | `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights. Reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions. Confirmed by read-back, all or nothing |

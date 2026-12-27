@@ -203,11 +203,7 @@ def _paths(engine: CodeVEngine) -> dict[str, Path]:
 
 def _put_back(ops: Ops, paths: dict[str, Path], fingerprint: dict) -> dict[str, Any] | None:
     """Restore the session's lens from the copy; what went wrong, or None."""
-    r = ops.cmd(f'res "{paths["before"]}"')
-    diffs = snapshots._differences(fingerprint, snapshots.fingerprint(ops))
-    if r["errors"] or diffs:
-        return {"errors": r["errors"], "differences": diffs[:10], "copy": str(paths["before"])}
-    return None
+    return snapshots.put_back(ops, paths["before"], fingerprint)
 
 
 def _clean(paths: dict[str, Path], keep_copy: bool) -> None:

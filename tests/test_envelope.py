@@ -106,6 +106,13 @@ SCRIPT = [
     ("insert_surface", {"at": 2}, None),
     ("delete_surface", {"surface": 2}, None),
     ("set_stop", {"surface": 2}, None),
+    ("list_requirements", {}, True),
+    ("check_requirements", {}, False),  # none recorded
+    ("set_requirements", {}, False),  # nothing to do
+    ("set_requirements", {"requirements": [{"quantity": "fno", "max": 5.0}]}, True),
+    ("list_requirements", {"lens": "nope"}, False),
+    ("check_requirements", {}, True),
+    ("compare_versions", {"snapshots": ["nope"]}, False),
     ("save_snapshot", {"label": "bad label!"}, False),  # raises inside the engine: `exception`
     ("save_snapshot", {"label": "s1"}, True),
     ("list_snapshots", {}, True),
