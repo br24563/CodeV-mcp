@@ -15,11 +15,12 @@ Synopsys. CODE V is a trademark of its owner.
 | --- | --- | --- |
 | The lens in the CODE V session | `set_surface`, `set_variables`, `insert_surface`, `delete_surface`, `set_stop`, `set_fields`, `set_wavelengths`, `set_aperture`, `set_tolerances`, `delete_tolerances`, `optimize`, `open_lens`, `restore_snapshot` | Each typed edit is read back from CODE V, and an edit that did not stick is reported as a failure. `optimize` and `start_long_command` take a snapshot first, so you can undo them. |
 | Any CODE V command | `run_command`, `start_long_command`, `stop_long_command` | These run CODE V command-line text as given. CODE V commands can read and write files and run macros, so these tools can do anything CODE V can do on your account. |
-| Files on disk | `save_lens` (writes a `.len` file to any path you can write, overwriting it), `save_snapshot`, `delete_snapshot`, `plot`, `build_reference_data` (rebuilds `reference.db`) | Apart from `save_lens`, these write only in the data folder (`%USERPROFILE%\codev-mcp` by default). |
+| Files on disk | `save_lens` (writes a `.len` file to any path you can write, overwriting it), `save_snapshot`, `delete_snapshot`, `plot`, `set_requirements` (the lens's spec sheet), `build_reference_data` (rebuilds `reference.db`) | Apart from `save_lens`, these write only in the data folder (`%USERPROFILE%\codev-mcp` by default). |
+| Comparing versions | `compare_versions` | Opens each snapshot in the session in turn. The lens you had, with its variables and tolerances, is put back and verified after each one. |
 | Tolerancing runs | `monte_carlo`, `get_monte_carlo_result` | These run on a copy of the lens. The lens, its variables and its tolerances come back unchanged. |
 | The CODE V session | `start_session`, `stop_session`, `attach_to_window`, `detach_from_window` | Attaching drives a CODE V window you have open, on its current lens. You see every change in that window. Detaching leaves the window open. |
 
-The rest of the tools (`evaluate`, the analyses, `tolerance_analysis`, the
+The rest of the tools (`evaluate`, the analyses, `check_requirements`, `tolerance_analysis`, the
 manual and glass lookups, `list_*`, `get_*`, `session_status`, `diagnose`) only read. They are
 marked read-only in their MCP annotations. The tools that can overwrite or
 discard work are marked destructive.
@@ -97,7 +98,7 @@ send it. That includes:
 Nothing else is sent anywhere. The reference data (the indexed CODE V help
 and glass catalogs) is built from your own install. It stays in the data
 folder and is never uploaded or shipped with codev-mcp. The same goes for
-snapshots, plots and the server's log (`logs` in the data folder), which
+snapshots, recorded requirements, plots and the server's log (`logs` in the data folder), which
 records tool calls and CODE V command texts, including file paths.
 `export_support_bundle` zips the log and a diagnosis for you to send by hand;
 it sends nothing and never includes lens files.

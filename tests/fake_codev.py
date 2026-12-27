@@ -16,6 +16,8 @@ Everything here is synthetic; nothing is taken from a CODE V installation.
 
 from __future__ import annotations
 
+import copy
+import pickle
 import re
 import threading
 import time
@@ -59,6 +61,9 @@ class FakeCodeV:
         self.metric_warning: str | None = None  # what that macro warns, handed over on the next request
         self.metric_error = 0.0  # the error flag it sets
         self._macro: dict[str, float] = {}  # Macro-PLUS globals, by upper-case name
+        self.real_files = False  # True: SAV writes the lens and RES brings it back
+        self.mtf: dict[tuple, float] = {}  # (zoom, field, frequency, azimuth): modulation (default 0.5; below 0 fails)
+        self.rms: dict[tuple[int, int], float] = {}  # (zoom, field): RMS wavefront (default 0.1; below 0 fails)
         # object, two surfaces of one element, image
         self.surfaces = [
             {"rdy": FLAT, "thi": 1e10, "gla": "", "cir": None},
@@ -128,7 +133,7 @@ class FakeCodeV:
             return float(self.ref)
         if e == "(DIM)":
             return "M"
-        if m := re.fullmatch(r"\((EPD|FNO|NA|NAO)\)", e):
+        if m := re.fullmatch(r"\((EPD|FNO|NA|NAO)(?: Z1)?\)", e):
             return self._pupil_values()[m.group(1)]
         if m := re.fullmatch(r"\((X|Y)(AN|OB|IM|RI) F(\d+)\)", e):
             k = int(m.group(3)) - 1
@@ -225,6 +230,9 @@ class FakeCodeV:
         if e in self._macro:
             self._last = self._macro[e]
             return self._last
+        if e.endswith(" Z1)") and e[:-4] + ")" in self.values:  # zoom 1 of a value that is not zoomed
+            self._last = self.values[e[:-4] + ")"]
+            return self._last
         if e == "(CVV)":
             if self._licence_error:
                 self._events.OnLicenseError("Cannot connect to license server")
@@ -250,7 +258,19 @@ class FakeCodeV:
             value = ""
         elif e.startswith("RMSSPOT("):
             value = 0.01
-        elif e == "(EFL)":
+        elif m := re.fullmatch(r"\((RMD|SD) (S\w+) Z\d+\)", e):
+            value = self.surfaces[self._surface(m.group(2))].get(m.group(1).lower(), {"RMD": "REFR", "SD": 5.0}[m.group(1)])
+        elif re.fullmatch(r"\(POS Z\d+\)", e):
+            value = 1.0
+        elif e == "(OAL Z1)":
+            value = sum(s["thi"] for s in self.surfaces[1:-2])
+        elif e == "(OAL S1..I Z1)":
+            value = sum(s["thi"] for s in self.surfaces[1:-1])
+        elif e == "(IMD Z1)":
+            value = self.surfaces[-2]["thi"]
+        elif e == "(RED Z1)":
+            value = 0.0
+        elif e in ("(EFL)", "(EFL Z1)"):
             value = 50.0
         elif e == "(TIT)":
             value = self.title
@@ -272,11 +292,13 @@ class FakeCodeV:
         return value
 
     def MTF_1FLD(self, *args: Any) -> Any:  # noqa: N802
-        return {"Result": 0.0, "Output": [0.5, 0.0, 0.0, 0.9]}.__getitem__
+        value = self.mtf.get(tuple(args[:4]), 0.5)
+        return {"Result": -1.0 if value < 0 else 0.0, "Output": [value, 0.0, 0.0, 0.9]}.__getitem__
 
     def RMS_1FLD(self, *args: Any) -> Any:  # noqa: N802
         self._release_held()
-        return {"Result": 0.0, "Output": [0.1, 0.0, 0.0, 0.0, 0.67, 546.1]}.__getitem__
+        value = self.rms.get((args[0], args[1]), 0.1)
+        return {"Result": -1.0 if value < 0 else 0.0, "Output": [value, 0.0, 0.0, 0.0, 0.67, 546.1]}.__getitem__
 
     def PSF_1FLD(self, *args: Any) -> Any:  # noqa: N802
         self._release_held()
@@ -285,6 +307,12 @@ class FakeCodeV:
             self._held.append(f"Warning: energy levels as great as {self.psf_edge[args[1]]:5.1f}% at the edge of the\r\n"
                               f"         PSF grid for field {args[1]}")
         return {"Result": 0.0, "Output": [0.0] * 7 + [0.6]}.__getitem__
+
+    LENS = ("surfaces", "title", "stop", "field_type", "fx", "fy", "fw", "vig", "wl", "wtw", "ref", "pupil", "values",
+            "mtf", "rms", "outputs", "psf_edge", "ZoomCount")
+
+    def _lens(self) -> dict[str, Any]:
+        return copy.deepcopy({k: getattr(self, k) for k in self.LENS})
 
     # -- commands -----------------------------------------------------------
 
@@ -315,15 +343,18 @@ class FakeCodeV:
             # Write the file, as CODE V does, so snapshot code can see it.
             path = text.strip()[4:].strip().strip('"')
             with open(path, "wb") as fh:
-                fh.write(b"fake lens")
+                fh.write(pickle.dumps(self._lens()) if self.real_files else b"fake lens")
             return "Command End:\r\n"
         if up.startswith("WRL ") and self.sequence is not None:
             with open(text.strip()[4:].strip().strip('"'), "w", encoding="utf-8") as fh:
                 fh.write(self.sequence)
             return "Command End:\r\n"
         if up.startswith("RES "):
-            for text in self.lens_warnings:
-                self._events.OnCodeVWarning(text)
+            for warning in self.lens_warnings:
+                self._events.OnCodeVWarning(warning)
+            if self.real_files:
+                with open(text.strip()[4:].strip().strip('"'), "rb") as fh:
+                    self.__dict__.update(pickle.loads(fh.read()))
             return "Command End:\r\n"
         if up.startswith("GBL "):
             return "Command End:\r\n"

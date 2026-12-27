@@ -6,6 +6,19 @@ described in the README's Support section.
 
 ## [Unreleased]
 
+### Added
+
+- **Spec sheets.** `set_requirements` records what a lens must achieve (focal
+  length, f-number or NA, back focus, length, diameter, magnification, MTF,
+  spot, wavefront, Strehl, distortion), each as a target with a tolerance or as
+  a minimum or maximum, for all or some fields and zoom positions.
+  `check_requirements` gives pass, fail or not checked for each, with the
+  margin and the worst field, and an overall verdict that is a pass only if
+  everything was measured and met. `compare_versions` puts snapshots and the
+  current lens side by side on them. `list_requirements` reads them back. They
+  are kept on disk under the lens's title, and are not used for a lens with
+  another title unless you say so.
+
 ### Fixed
 
 - `monte_carlo` with compensators also names the lens's solves that still act

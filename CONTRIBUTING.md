@@ -81,8 +81,9 @@ change before opening a pull request, and say which you ran. All but
 | `smoke_test` | Drives CODE V directly |
 | `edit_test` | Every edit tool on a sample lens, including a short optimization that must move the variables and nothing else. `list_variables` against CODE V's own list, on aspheric, grating, zoomed and other kinds of variable |
 | `field_test` | Distortion and field curves against CODE V's own FIE listing, including the sign convention |
-| `idle_test` | The idle timeout with a 4-second limit: release, restore with edits and variables intact, no release during a long command |
+| `idle_test` | The idle timeout with a 4-second limit: release, restore with edits and variables intact, recorded requirements still found, no release during a long command |
 | `snapshot_test` | Saves, wrecks and restores a lens; a restore that does not match its fingerprint is reported |
+| `requirements_test` | The spec sheet on the Cooke triplet, a finite-object lens, a finite zoom, a three-mirror system, an afocal lens and two whose values CODE V doubts: each value against the tool it should agree with; pass, fail and not checked; a comparison of snapshots that leaves the lens, variables and tolerances identical; refusal under another title |
 | `plot_test` | Every plot kind, from a deliberately long folder path |
 | `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names, lens notices and the list of variables. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
@@ -172,6 +173,12 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/plots.py`: plots rendered to PNG
 - `src/codev_mcp/analyses.py`: typed analyses (RMSSPOT, RMS_1FLD, PSF_1FLD,
   MTF_1FLD, FIE)
+- `src/codev_mcp/requirements.py`: spec sheets, i.e. each lens's requirements
+  and their files
+- `src/codev_mcp/compliance.py`: measures and judges requirements, and compares
+  snapshots on them. A new quantity needs an entry in
+  `requirements.QUANTITIES`, one in `compliance.MEASURES` that calls an
+  existing measurement, and its name in `server.Requirement`
 - `src/codev_mcp/optimize.py`: typed optimization
 - `src/codev_mcp/toldata.py`: tolerances and compensators in the lens, with
   read-back

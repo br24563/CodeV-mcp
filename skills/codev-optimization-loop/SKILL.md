@@ -9,15 +9,16 @@ Each pass is: snapshot, change one thing, optimize, compare against the **baseli
 
 ## Steps
 
-1. **Baseline.** Record the numbers the user cares about (`get_wavefront_error`, `get_rms_spot` or `get_mtf` on every field) plus `(EFL)` and anything they want held (`evaluate`). `save_snapshot` with a label such as `baseline`. Done when the baseline numbers are written down in your reply.
+1. **Baseline.** If the user says what the lens must achieve, record it with `set_requirements` (`list_requirements` shows what is there already), then `check_requirements`: what fails, and by how much, is what to optimize for. Record the other numbers the user cares about (`get_wavefront_error`, `get_rms_spot` or `get_mtf` on every field) plus `(EFL)` and anything they want held (`evaluate`). `save_snapshot` with a label such as `baseline`. Done when the baseline numbers are written down in your reply.
 2. **Choose variables.** `list_variables` shows what is free now. Free curvatures first, then air spaces, then glass thicknesses; leave the image distance to a solve or vary it. Set them with `set_variables`. Done when every variable has a reason (it can move the limiting aberration).
 3. **Choose constraints.** Hold what the user needs (focal length, f-number, total length, distortion) with `optimize`'s constraints, and keep thicknesses physical with its thickness limits. `optimize` names any constraint CODE V rejects; replace it rather than drop it.
 4. **Optimize.** `optimize` with the variables, constraints and a modest cycle count. Read the result: error function before and after, each constraint's achieved value, variables before and after. If it is still running, `get_optimization_result`.
-5. **Judge against the baseline.** Re-measure the same numbers as step 1 on every field, and `plot` the `layout` for impossible shapes (negative edges, overlapping elements, huge curvatures). Keep the pass only if the user's metric improved, every constraint holds, and the lens is buildable; otherwise `restore_snapshot`.
-6. **Iterate or stop.** Kept passes get a new snapshot label. Stop after a pass that gains under a few percent, or when the target is met, and report baseline versus final per field with what changed.
+5. **Judge against the baseline.** With requirements recorded, `compare_versions` with the `baseline` snapshot shows each margin before and after: a pass that gains on one requirement and breaks another is not an improvement. Re-measure the same numbers as step 1 on every field, and `plot` the `layout` for impossible shapes (negative edges, overlapping elements, huge curvatures). Keep the pass only if the user's metric improved, every constraint holds, and the lens is buildable; otherwise `restore_snapshot`.
+6. **Iterate or stop.** Kept passes get a new snapshot label. Stop after a pass that gains under a few percent, or when `check_requirements` gives the verdict "pass" (not "incomplete") or the user's target is met, and report baseline versus final per field with what changed.
 
 ## Reference
 
+- Requirements are not constraints: `optimize` holds only the constraints you give it, so pass it those the design is likely to break.
 - Solves override edits silently, and varying a solved thickness deletes its solve: check `list_variables`' `solves` before choosing a thickness.
 - A lower error function with a worse metric means the error function does not match the user's goal: change the error function type or field weights, not just the cycle count.
 - Glass changes are their own branch: use the `codev-glass-substitution` skill.

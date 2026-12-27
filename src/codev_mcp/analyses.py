@@ -2,7 +2,8 @@
 
 Each returns numbers, not listing text. CODE V signals a failed calculation
 with a negative return value rather than an error, so every row is checked
-and a failed row makes the whole envelope ``ok: false``.
+and a failed row makes the whole envelope ``ok: false``. The ``*_in`` functions
+do the same inside an existing COM call.
 
 Signatures follow the CODE V API Reference Guide (MTF_1FLD, RMS_1FLD) and the
 Macro-PLUS Reference Manual (RMSSPOT).
@@ -48,27 +49,90 @@ def _finish(rows: list[dict], **extra: Any) -> dict:
     return result
 
 
-def rms_spot(engine: CodeVEngine, zoom: int, fields: list[int] | None) -> dict:
-    def fn(ops: Ops) -> dict:
-        cv = ops.cv
-        _check(cv, zoom)
-        warn_stop_aperture(ops, zoom)
-        rows = []
-        for f in _fields(cv, fields):
-            value = float(cv.EvaluateExpression(f"RMSSPOT({zoom},{f},1,0.01)"))
-            row: dict[str, Any] = {"field": f}
-            if value < 0:
-                row["error"] = (
-                    "ray trace failure or no rays through the system"
-                    if value > -1.5
-                    else "ray grid not fully clipped: apertures and vignetting disagree"
-                )
-            else:
-                row["rms_spot_diameter"] = value
-            rows.append(row)
-        return _finish(rows, zoom=zoom, units="lens units", note="Polychromatic, nominal focus.")
+def rms_spot_in(ops: Ops, zoom: int, fields: list[int] | None) -> dict:
+    cv = ops.cv
+    _check(cv, zoom)
+    warn_stop_aperture(ops, zoom)
+    rows = []
+    for f in _fields(cv, fields):
+        value = float(cv.EvaluateExpression(f"RMSSPOT({zoom},{f},1,0.01)"))
+        row: dict[str, Any] = {"field": f}
+        if value < 0:
+            row["error"] = (
+                "ray trace failure or no rays through the system"
+                if value > -1.5
+                else "ray grid not fully clipped: apertures and vignetting disagree"
+            )
+        else:
+            row["rms_spot_diameter"] = value
+        rows.append(row)
+    return _finish(rows, zoom=zoom, units="lens units", note="Polychromatic, nominal focus.")
 
-    return engine.with_ops(fn)
+
+def rms_spot(engine: CodeVEngine, zoom: int, fields: list[int] | None) -> dict:
+    return engine.with_ops(lambda ops: rms_spot_in(ops, zoom, fields))
+
+
+def wavefront_error_in(
+    ops: Ops,
+    zoom: int,
+    wavelength: int,
+    nrd: int,
+    best_focus: bool,
+    fields: list[int] | None,
+    psf: bool = True,
+) -> dict:
+    """``psf`` false leaves out strehl_psf, which takes most of the time."""
+    cv = ops.cv
+    _check(cv, zoom, wavelength)
+    warn_stop_aperture(ops, zoom)
+    mode = FOCUS_BES if best_focus else FOCUS_NOM
+    # CODE V's PSF functions do not support true afocal mode (AFC Y), and
+    # their error arrives too late to be kept out of the envelope reliably.
+    afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
+    rows = []
+    for f in _fields(cv, fields):
+        res = cv.RMS_1FLD(zoom, f, wavelength, nrd, mode)
+        row: dict[str, Any] = {"field": f}
+        if float(res("Result")) < 0:
+            row["error"] = "calculation failed (input error or too few rays)"
+        else:
+            out = res("Output")
+            rms = float(out[0])
+            row.update(rms_waves=rms, focus_shift=float(out[1]), wavelength_nm=float(out[5]))
+            # CODE V's value is exactly the Marechal formula exp(-(2 pi W)^2),
+            # which collapses to ~0 well before the image does (6e-13 at
+            # 0.84 waves, where the PSF peak is really 0.028).
+            row["strehl_marechal"] = float(out[4]) if rms <= MARECHAL_LIMIT else None
+            if psf and not best_focus and afocal:
+                row["strehl_psf"] = None
+                row["strehl_psf_note"] = "PSF not supported by CODE V for afocal systems"
+            elif psf and not best_focus:
+                value, errors, warnings = ops.soft(lambda: _psf_strehl(cv, zoom, f, wavelength))
+                edge = _psf_edge_level(warnings + ops.held_warnings())
+                row["strehl_psf"] = value
+                if value is None:
+                    row["strehl_psf_note"] = "PSF not available" + (f": {errors[0]}" if errors else "")
+                else:
+                    row["strehl_psf_reliable"] = edge is None
+                    if edge is not None:
+                        row["strehl_psf_note"] = (
+                            f"The PSF overfills its grid: levels up to {edge}% at the edge. strehl_psf may be "
+                            "wrong, usually too high, and the more so the higher that level.")
+        rows.append(row)
+    polychromatic = wavelength == 0 and int(cv.WavelengthCount) > 1
+    return _finish(
+        rows,
+        zoom=zoom,
+        wavelength="polychromatic" if wavelength == 0 else wavelength,
+        focus="best per field" if best_focus else "nominal",
+        note="Tilt removed. focus_shift is 0 at nominal focus. strehl_marechal is "
+        f"exp(-(2 pi W)^2), given only up to {MARECHAL_LIMIT} waves RMS, where that "
+        "approximation holds. strehl_psf is the peak of the computed PSF relative to "
+        "a perfect lens, valid at any aberration level as long as the PSF fits its grid "
+        "(strehl_psf_reliable); it is computed at nominal focus only."
+        + (POLYCHROMATIC_NOTE if polychromatic else ""),
+    )
 
 
 def wavefront_error(
@@ -79,59 +143,7 @@ def wavefront_error(
     best_focus: bool,
     fields: list[int] | None,
 ) -> dict:
-    def fn(ops: Ops) -> dict:
-        cv = ops.cv
-        _check(cv, zoom, wavelength)
-        warn_stop_aperture(ops, zoom)
-        mode = FOCUS_BES if best_focus else FOCUS_NOM
-        # CODE V's PSF functions do not support true afocal mode (AFC Y), and
-        # their error arrives too late to be kept out of the envelope reliably.
-        afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
-        rows = []
-        for f in _fields(cv, fields):
-            res = cv.RMS_1FLD(zoom, f, wavelength, nrd, mode)
-            row: dict[str, Any] = {"field": f}
-            if float(res("Result")) < 0:
-                row["error"] = "calculation failed (input error or too few rays)"
-            else:
-                out = res("Output")
-                rms = float(out[0])
-                row.update(rms_waves=rms, focus_shift=float(out[1]), wavelength_nm=float(out[5]))
-                # CODE V's value is exactly the Marechal formula exp(-(2 pi W)^2),
-                # which collapses to ~0 well before the image does (6e-13 at
-                # 0.84 waves, where the PSF peak is really 0.028).
-                row["strehl_marechal"] = float(out[4]) if rms <= MARECHAL_LIMIT else None
-                if not best_focus and afocal:
-                    row["strehl_psf"] = None
-                    row["strehl_psf_note"] = "PSF not supported by CODE V for afocal systems"
-                elif not best_focus:
-                    value, errors, warnings = ops.soft(lambda: _psf_strehl(cv, zoom, f, wavelength))
-                    edge = _psf_edge_level(warnings + ops.held_warnings())
-                    row["strehl_psf"] = value
-                    if value is None:
-                        row["strehl_psf_note"] = "PSF not available" + (f": {errors[0]}" if errors else "")
-                    else:
-                        row["strehl_psf_reliable"] = edge is None
-                        if edge is not None:
-                            row["strehl_psf_note"] = (
-                                f"The PSF overfills its grid: levels up to {edge}% at the edge. strehl_psf may be "
-                                "wrong, usually too high, and the more so the higher that level.")
-            rows.append(row)
-        polychromatic = wavelength == 0 and int(cv.WavelengthCount) > 1
-        return _finish(
-            rows,
-            zoom=zoom,
-            wavelength="polychromatic" if wavelength == 0 else wavelength,
-            focus="best per field" if best_focus else "nominal",
-            note="Tilt removed. focus_shift is 0 at nominal focus. strehl_marechal is "
-            f"exp(-(2 pi W)^2), given only up to {MARECHAL_LIMIT} waves RMS, where that "
-            "approximation holds. strehl_psf is the peak of the computed PSF relative to "
-            "a perfect lens, valid at any aberration level as long as the PSF fits its grid "
-            "(strehl_psf_reliable); it is computed at nominal focus only."
-            + (POLYCHROMATIC_NOTE if polychromatic else ""),
-        )
-
-    return engine.with_ops(fn)
+    return engine.with_ops(lambda ops: wavefront_error_in(ops, zoom, wavelength, nrd, best_focus, fields))
 
 
 MARECHAL_LIMIT = 0.15  # waves RMS; Strehl about 0.4
@@ -179,6 +191,48 @@ def _psf_strehl(cv: Any, zoom: int, field: int, wavelength: int) -> float | None
     return value if 0.0 <= value <= 1.0 else None
 
 
+def mtf_in(
+    ops: Ops,
+    frequencies: list[float],
+    zoom: int,
+    fields: list[int] | None,
+    diffraction: bool,
+    nrd: int,
+) -> dict:
+    cv = ops.cv
+    _check(cv, zoom)
+    if not frequencies:
+        raise ValueError("Give at least one spatial frequency.")
+    warn_stop_aperture(ops, zoom)
+    afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
+    unit = ANGLE_UNITS.get(str(cv.EvaluateExpression("(ADM)")).strip().upper(), "angular unit")
+    kind = MTF_DIF if diffraction else MTF_GEO
+    rows = []
+    for f in _fields(cv, fields):
+        for freq in frequencies:
+            row: dict[str, Any] = {"field": f, "frequency": float(freq)}
+            for azimuth in (0.0, 90.0):
+                res = cv.MTF_1FLD(zoom, f, float(freq), azimuth, nrd, kind, MTF_SIW, 0)
+                key = f"azimuth_{int(azimuth)}"
+                if float(res("Result")) < 0:
+                    row["error"] = f"calculation failed at azimuth {int(azimuth)}" + (
+                        f" (afocal: {freq} cycles per {unit} may be beyond the cutoff)" if afocal else "")
+                    break
+                out = res("Output")
+                row[key] = {"modulation": float(out[0]), "diffraction_limit": float(out[3])}
+            rows.append(row)
+    return _finish(
+        rows,
+        zoom=zoom,
+        type="diffraction" if diffraction else "geometrical",
+        frequency_units=f"cycles per {unit} (afocal system)" if afocal else "cycles/mm at the image",
+        note="Polychromatic, sine-wave object, nominal focus. Azimuth is the "
+        "orientation of the spatial frequency at the image, in degrees. For fields "
+        "along Y, azimuth 0 is radial (R) and 90 is tangential (T), matching CODE V's "
+        "MTF chart.",
+    )
+
+
 def mtf(
     engine: CodeVEngine,
     frequencies: list[float],
@@ -187,41 +241,7 @@ def mtf(
     diffraction: bool,
     nrd: int,
 ) -> dict:
-    def fn(ops: Ops) -> dict:
-        cv = ops.cv
-        _check(cv, zoom)
-        if not frequencies:
-            raise ValueError("Give at least one spatial frequency.")
-        warn_stop_aperture(ops, zoom)
-        afocal = float(cv.EvaluateExpression("(AFC)")) == 1.0
-        unit = ANGLE_UNITS.get(str(cv.EvaluateExpression("(ADM)")).strip().upper(), "angular unit")
-        kind = MTF_DIF if diffraction else MTF_GEO
-        rows = []
-        for f in _fields(cv, fields):
-            for freq in frequencies:
-                row: dict[str, Any] = {"field": f, "frequency": float(freq)}
-                for azimuth in (0.0, 90.0):
-                    res = cv.MTF_1FLD(zoom, f, float(freq), azimuth, nrd, kind, MTF_SIW, 0)
-                    key = f"azimuth_{int(azimuth)}"
-                    if float(res("Result")) < 0:
-                        row["error"] = f"calculation failed at azimuth {int(azimuth)}" + (
-                            f" (afocal: {freq} cycles per {unit} may be beyond the cutoff)" if afocal else "")
-                        break
-                    out = res("Output")
-                    row[key] = {"modulation": float(out[0]), "diffraction_limit": float(out[3])}
-                rows.append(row)
-        return _finish(
-            rows,
-            zoom=zoom,
-            type="diffraction" if diffraction else "geometrical",
-            frequency_units=f"cycles per {unit} (afocal system)" if afocal else "cycles/mm at the image",
-            note="Polychromatic, sine-wave object, nominal focus. Azimuth is the "
-            "orientation of the spatial frequency at the image, in degrees. For fields "
-            "along Y, azimuth 0 is radial (R) and 90 is tangential (T), matching CODE V's "
-            "MTF chart.",
-        )
-
-    return engine.with_ops(fn)
+    return engine.with_ops(lambda ops: mtf_in(ops, frequencies, zoom, fields, diffraction, nrd))
 
 
 # -- field curves and distortion (FIE) -------------------------------------------
@@ -258,58 +278,59 @@ def _parse_fie(text: str) -> dict[int, dict]:
     return tables
 
 
-def field_aberrations(engine: CodeVEngine, zoom: int) -> dict:
-    def fn(ops: Ops) -> dict:
-        _check(ops.cv, zoom)
-        r = ops.cmd("FIE; PLO NO; GO")
-        text = r["output"]
-        if "Field values will not be calculated" in text:
-            return {"ok": False, "not_applicable": True,
-                    "error_detail": "The lens defines only an on-axis field, so there are no field curves or "
-                    "distortion to report. Add off-axis fields to evaluate them."}
-        if "non-rotationally symmetric" in text or "ROTATIONALLY SYMMETRIC FIELD ABERRATIONS" not in text:
-            # CODE V's own advice for such systems: FIE is "probably inadequate";
-            # its distortion figures are measured from an axis the light does not follow.
-            return {"ok": False, "not_applicable": True,
-                    "error_detail": "The lens is not rotationally symmetric (decentered or tilted), so field curves "
-                    "and distortion measured from the axis are not meaningful. Use CODE V's Field Map option "
-                    "instead, e.g. run_command('FMA; GO'), or plot the spot diagram."}
-        tables = _parse_fie(text)
-        table = tables.get(zoom)
-        if not table or not table["rows"]:
-            return {"ok": False, "error_detail": f"No field-curve table found for zoom position {zoom}.",
-                    "listing_start": text[:1500]}
-        axis = table["rows"][0]
-        rows = []
-        for row in table["rows"]:
-            rows.append({
-                "relative_field": row["relative_field"],
-                table["field_column"]: row["field"],
-                "distortion_percent": row["distortion_percent"],
-                # Focus positions relative to the image surface.
-                "sagittal_focus": row["x_focus"],
-                "tangential_focus": row["y_focus"],
-                # Relative to the on-axis focus: the field curves proper,
-                # independent of where the image surface is placed.
-                "sagittal_field_curve": row["x_focus"] - axis["x_focus"],
-                "tangential_field_curve": row["y_focus"] - axis["y_focus"],
-                "astigmatism": row["y_focus"] - row["x_focus"],
-            })
-        worst = max(rows, key=lambda x: abs(x["distortion_percent"]))
-        return {
-            "zoom": zoom,
-            "wavelength_nm": table["wavelength_nm"],
-            "focus_units": table["units"],
-            "field_column": table["field_column"],
-            "rows": rows,
-            "max_distortion": {"percent": worst["distortion_percent"], "relative_field": worst["relative_field"]},
-            "sign_convention": "Focus values are distances along the axis from the image surface to the "
-            "focus. Negative means the focus lies in front of the image surface, on the lens side; "
-            "positive means beyond it. Field curves are the same values measured from the on-axis "
-            "focus. astigmatism = tangential - sagittal. Positive distortion is pincushion, "
-            "negative is barrel.",
-            "note": "From CODE V's FIE option at the reference wavelength, in steps of 10% of the "
-            "maximum field (the first field is taken as the axis and the last as the maximum).",
-        }
+def field_aberrations_in(ops: Ops, zoom: int) -> dict:
+    _check(ops.cv, zoom)
+    r = ops.cmd("FIE; PLO NO; GO")
+    text = r["output"]
+    if "Field values will not be calculated" in text:
+        return {"ok": False, "not_applicable": True,
+                "error_detail": "The lens defines only an on-axis field, so there are no field curves or "
+                "distortion to report. Add off-axis fields to evaluate them."}
+    if "non-rotationally symmetric" in text or "ROTATIONALLY SYMMETRIC FIELD ABERRATIONS" not in text:
+        # CODE V's own advice for such systems: FIE is "probably inadequate";
+        # its distortion figures are measured from an axis the light does not follow.
+        return {"ok": False, "not_applicable": True,
+                "error_detail": "The lens is not rotationally symmetric (decentered or tilted), so field curves "
+                "and distortion measured from the axis are not meaningful. Use CODE V's Field Map option "
+                "instead, e.g. run_command('FMA; GO'), or plot the spot diagram."}
+    tables = _parse_fie(text)
+    table = tables.get(zoom)
+    if not table or not table["rows"]:
+        return {"ok": False, "error_detail": f"No field-curve table found for zoom position {zoom}.",
+                "listing_start": text[:1500]}
+    axis = table["rows"][0]
+    rows = []
+    for row in table["rows"]:
+        rows.append({
+            "relative_field": row["relative_field"],
+            table["field_column"]: row["field"],
+            "distortion_percent": row["distortion_percent"],
+            # Focus positions relative to the image surface.
+            "sagittal_focus": row["x_focus"],
+            "tangential_focus": row["y_focus"],
+            # Relative to the on-axis focus: the field curves proper,
+            # independent of where the image surface is placed.
+            "sagittal_field_curve": row["x_focus"] - axis["x_focus"],
+            "tangential_field_curve": row["y_focus"] - axis["y_focus"],
+            "astigmatism": row["y_focus"] - row["x_focus"],
+        })
+    worst = max(rows, key=lambda x: abs(x["distortion_percent"]))
+    return {
+        "zoom": zoom,
+        "wavelength_nm": table["wavelength_nm"],
+        "focus_units": table["units"],
+        "field_column": table["field_column"],
+        "rows": rows,
+        "max_distortion": {"percent": worst["distortion_percent"], "relative_field": worst["relative_field"]},
+        "sign_convention": "Focus values are distances along the axis from the image surface to the "
+        "focus. Negative means the focus lies in front of the image surface, on the lens side; "
+        "positive means beyond it. Field curves are the same values measured from the on-axis "
+        "focus. astigmatism = tangential - sagittal. Positive distortion is pincushion, "
+        "negative is barrel.",
+        "note": "From CODE V's FIE option at the reference wavelength, in steps of 10% of the "
+        "maximum field (the first field is taken as the axis and the last as the maximum).",
+    }
 
-    return engine.with_ops(fn)
+
+def field_aberrations(engine: CodeVEngine, zoom: int) -> dict:
+    return engine.with_ops(lambda ops: field_aberrations_in(ops, zoom))

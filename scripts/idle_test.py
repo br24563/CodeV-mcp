@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from codev_mcp import edits, snapshots  # noqa: E402
+from codev_mcp import compliance, edits, requirements, snapshots  # noqa: E402
 from codev_mcp.engine import CodeVEngine  # noqa: E402
 
 IDLE = 4.0
@@ -62,6 +62,7 @@ def main() -> int:
     try:
         eng.command("res cv_lens:cooke1; THI S2 6")
         edits.set_variables(eng, [{"surface": 1, "parameter": "radius", "vary": True}])
+        requirements.set_requirements(eng, [{"quantity": "total_track", "max": 100}])
         check("session running and holds a seat", eng.running and codev_processes() == baseline + 1)
         st = eng.idle_status()
         check("status reports the timeout and countdown", st["idle_timeout_minutes"] == round(IDLE / 60, 2)
@@ -81,6 +82,8 @@ def main() -> int:
         check("notice says the lens was restored", "Restored" in r.get("session_notice", {}).get("lens", ""), r)
         got = {(v["surface"], v["parameter"]) for v in edits.list_variables(eng)["variables"]}
         check("variables survive the round trip", (1, "radius") in got, got)
+        r = compliance.check(eng)
+        check("requirements still belong to the lens", r["ok"] and r["verdict"] == "pass", r)
         check("notice is shown once", "session_notice" not in eng.evaluate("(EFL)"))
 
         # 3. A long command is never interrupted, even when nobody polls it.

@@ -276,8 +276,31 @@ def restore_in(engine: CodeVEngine, ops: Ops, label: str) -> dict:
     return out
 
 
+def put_back(ops: Ops, copy: Path, want: dict) -> dict[str, Any] | None:
+    """Restore the session's lens from a work copy; what went wrong, or None."""
+    r = ops.cmd(f'res "{copy}"')
+    diffs = _differences(want, fingerprint(ops))
+    if r["errors"] or diffs:
+        return {"errors": r["errors"], "differences": diffs[:10], "copy": str(copy)}
+    return None
+
+
 def restore_snapshot(engine: CodeVEngine, label: str) -> dict:
     return engine.with_ops(lambda ops: restore_in(engine, ops, label))
+
+
+def titles(engine: CodeVEngine, labels: list[str]) -> dict[str, str | None]:
+    """Each named snapshot, by its label in the index, and its lens's title (None if the index had lost it)."""
+    index = _load_index(engine)
+    out: dict[str, str | None] = {}
+    for label in labels:
+        found = _find(index, label)
+        if found is None:
+            raise ValueError(f"No snapshot named {label!r}. There are: {', '.join(sorted(index)) or 'none'}.")
+        if found in out:
+            raise ValueError(f"Snapshot {found!r} is named twice.")
+        out[found] = (index[found]["fingerprint"] or {}).get("title")
+    return out
 
 
 def list_snapshots(engine: CodeVEngine) -> dict:

@@ -951,14 +951,17 @@ class CodeVEngine:
 
         return self._run(fn)
 
-    def with_ops(self, fn: Callable[["Ops"], dict]) -> dict:
-        """Run ``fn(ops)`` on the COM thread; see ``Ops`` for the helpers."""
+    def with_ops(self, fn: Callable[["Ops"], dict], deadline: float | None = None) -> dict:
+        """Run ``fn(ops)`` on the COM thread; see ``Ops`` for the helpers.
+
+        ``deadline`` replaces ``call_deadline_s`` for work that can rightly take longer.
+        """
 
         def call() -> dict:
             self._ensure_started()
             return fn(Ops(self._cv, self._log))
 
-        return self._run(call)
+        return self._run(call, deadline)
 
     def with_cv(self, fn: Callable[[Any], dict]) -> dict:
         """Run ``fn(cv)`` on the COM thread with the live COM object.

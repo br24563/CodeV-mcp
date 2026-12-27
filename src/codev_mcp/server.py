@@ -21,8 +21,8 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, doctor, edits, inputs, logs, montecarlo, orphans, plots, reference, settings, snapshots,
-                       support, sysdata, toldata)
+from codev_mcp import (analyses, build_data, compliance, doctor, edits, inputs, logs, montecarlo, orphans, plots, reference,
+                       requirements as spec_sheets, settings, snapshots, support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine, collect_notices
@@ -52,6 +52,12 @@ To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
 `delete_surface` and `set_stop`, which confirm each change by reading it back,
 over raw commands. `list_variables` shows what optimization would vary.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
+
+When the user says what a lens must do (focal length, MTF, distortion, length),
+record it with `set_requirements`; it is kept on disk with that lens. After a
+change, `check_requirements` gives pass or fail and the margin for each, and
+`compare_versions` puts snapshots side by side on them. A requirement that is
+`not_checked` is not a pass: tell the user.
 
 Use `plot` to look at the design: `layout` shows element shapes, edge
 thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
@@ -672,6 +678,96 @@ def get_mtf(
     when a user aperture on the stop, not the EPD, FNO or NA, sets the beam.
     """
     return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd)
+
+
+# -- requirements (the spec sheet) ----------------------------------------------
+
+
+class Requirement(BaseModel):
+    quantity: Literal[
+        "efl", "fno", "na", "epd", "back_focus", "overall_length", "total_track", "lens_diameter", "magnification",
+        "mtf", "rms_spot_diameter", "rms_wavefront", "strehl", "distortion",
+    ] = Field(description="efl; fno and na (image side; working values for a finite object); epd; back_focus (last "
+              "surface to image); overall_length (first to last surface, without the image distance); total_track "
+              "(first surface to image); lens_diameter (largest clear diameter of any glass or mirror surface, without "
+              "edge allowance); magnification (image size over object size, positive whether or not the image is "
+              "inverted); mtf (modulation 0 to 1); rms_spot_diameter (a diameter, not a radius); rms_wavefront "
+              "(waves); strehl (0 to 1, from the PSF); distortion (largest size over the field, in %). Lengths are in "
+              "lens units.")
+    target: float | None = Field(default=None, description="Wanted value; needs `tolerance`.")
+    tolerance: float | None = Field(default=None, description="Allowed deviation from `target`, plus and minus.")
+    min: float | None = Field(default=None, description="Lowest value allowed.")
+    max: float | None = Field(default=None, description="Highest value allowed. Can be given with `min`.")
+    frequency: float | None = Field(default=None, description="For mtf: cycles/mm at the image (afocal: per angle unit).")
+    azimuth: Literal["tan", "rad"] | None = Field(default=None, description="For mtf; omit for the worse of both.")
+    wavelength: int | None = Field(default=None, description="For rms_wavefront and strehl: a wavelength number; omit "
+                                   "for polychromatic.")
+    fields: list[int] | None = Field(default=None, description="Field numbers it applies to; omit for all.")
+    zooms: list[int] | None = Field(default=None, description="Zoom positions it applies to; omit for all active ones.")
+    note: str | None = Field(default=None, description="Where it comes from, e.g. 'customer spec 3.2'.")
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_requirements(requirements: list[Requirement] | None = None, remove: list[str] | None = None,
+                     copy_from: str | None = None) -> dict[str, Any]:
+    """Record what the current lens must achieve: its spec sheet, for check_requirements and compare_versions.
+
+    Each requirement is a target with a tolerance, a min, a max, or a min and a
+    max. They add to those already recorded; one on the same quantity,
+    frequency, azimuth, wavelength, fields and zooms replaces the earlier one,
+    listed in `replaced`. `remove` takes ids (from list_requirements). All or
+    nothing.
+
+    Kept on disk under the lens's title, across restarts, so the lens needs a
+    title of its own. If its title changes, `copy_from` the old title carries
+    the requirements over. Each is recorded for the units, fields and zoom
+    positions of the moment: open the right lens and set its fields first. The
+    lens is not changed.
+    """
+    return spec_sheets.set_requirements(engine, [r.model_dump() for r in requirements or []], remove, copy_from)
+
+
+@mcp.tool(annotations=_read_only())
+def list_requirements(lens: str | None = None) -> dict[str, Any]:
+    """The requirements recorded for the current lens, or for the one titled `lens`, and which lenses have any.
+
+    Never starts CODE V: while it is not running there is no current lens, so
+    give `lens`.
+    """
+    return spec_sheets.list_requirements(engine, lens)
+
+
+@mcp.tool(annotations=_read_only())
+def check_requirements(lens: str | None = None) -> dict[str, Any]:
+    """Check the current lens against its recorded requirements: pass or fail, the margin and the worst field for each.
+
+    `verdict` is "pass" only if every requirement was measured and met, "fail"
+    if any failed, and "incomplete" if none failed but some are `not_checked`,
+    each with the reason: a ray failure, a value CODE V flags as unreliable, a
+    lens type the measurement does not cover, or a field that is no longer the
+    one the requirement was recorded for. `warnings` says what else has changed
+    since then, such as the aperture. All values are nominal, without
+    tolerances.
+
+    Uses the requirements recorded under the lens's title and refuses if there
+    are none. `lens` names another title's requirements instead: only when the
+    user confirms that they are for this lens too.
+    """
+    return compliance.check(engine, lens)
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
+def compare_versions(snapshots: list[str], include_current: bool = True, lens: str | None = None) -> dict[str, Any]:
+    """Compare snapshots, and the current lens, on the same recorded requirements, side by side.
+
+    Per requirement: each version's value, status and margin, and the version
+    with the largest margin (`best`; null on a tie). Per version: its verdict,
+    as from check_requirements. Each snapshot is opened in turn and the
+    session's lens, with its variables and tolerances, is put back and verified
+    after each. Versions with different titles are refused unless `lens` names
+    the title whose requirements to use.
+    """
+    return compliance.compare(engine, snapshots, include_current, lens)
 
 
 # -- plots --------------------------------------------------------------------
