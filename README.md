@@ -278,6 +278,17 @@ word, turns default apertures into real ones and sets another aperture.
   that vary along the axis, and most systems with tilts that differ by zoom
   position.
 
+**Mirrors.**
+
+- `set_surface` with `mirror` makes a surface reflect, or refract again.
+- CODE V measures thicknesses along +z, and light runs the other way after a
+  mirror. So thicknesses are normally negative after one mirror, positive after
+  two, also behind a fold (`set_decenter`, kind `bend`). Signs are not turned for
+  you: `thickness_signs` names those that go against the light, and a defocus on
+  the image, whose sign turns too. Radii keep their signs.
+- A mirror has the same medium on both sides. The glass that followed the
+  surface is dropped, and does not come back when it refracts again.
+
 **Focus and object space.**
 
 - Focus shifts are in lens units from where the image (or object) is now.
@@ -388,10 +399,10 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `evaluate` | Evaluate a database item or expression, e.g. `(EFL)` |
 | `open_lens` / `save_lens` | Restore or save a lens |
 | `get_system_summary` | Title, EFL, f-number, wavelengths, fields |
-| `get_surface_table` | Radius, thickness, glass, semi-diameter per surface; and, where there is one, its asphere (type, conic, coefficients) and its decenter and tilt |
+| `get_surface_table` | Radius, thickness, glass, semi-diameter per surface; which reflect; and, where there is one, its asphere (type, conic, coefficients) and its decenter and tilt |
 | `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed |
 | `set_fields` / `set_wavelengths` / `set_aperture` | Change them, confirmed by read-back; vignetting is recomputed when fields change |
-| `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
+| `set_surface` | Change radius, thickness, glass or clear aperture, or make a surface a mirror and back; confirmed by read-back |
 | `set_asphere` | Make a surface a conic, an even or odd asphere, a Forbes Qbfs or Qcon, or a sphere again; set its conic and coefficients. Confirmed by read-back, with the sag |
 | `set_decenter` | Decenter and tilt a surface, and choose what follows it: basic, decenter-and-return, bend (fold mirror), reverse, return. Confirmed by read-back, with the next surface's position |
 | `reverse_system` | Turn the whole system end for end with CODE V's macro, keeping the light cone: aperture, fields, vignetting, stop and wavelengths before and after. Every statement and every reference ray is checked against the original; otherwise the lens is put back |

@@ -54,6 +54,8 @@ over raw commands. `list_variables` shows what optimization would vary.
 Aspheres, conics, decenters and tilts: `get_surface_table` shows them, `set_asphere` and
 `set_decenter` change them, and `set_variables` and `optimize` can vary them. Coefficients
 are named by power of radial height (`r^4`), never by CODE V's letters.
+To make a mirror use `set_surface` with `mirror`, and turn the sign of the thicknesses it
+names in `thickness_signs`; to fold the axis, then use `set_decenter` with kind `bend`.
 To turn a lens end for end use `reverse_system`, never surface by surface: it keeps the light
 cone and proves the result.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
@@ -395,7 +397,9 @@ def get_surface_table() -> dict[str, Any]:
     surface, total internal reflection) that value is null and
     `semi_diameter_unavailable` says why; the rest of the table is unaffected.
 
-    Only a surface that is not a plain sphere has `shape`: its type, conic
+    Only a surface that reflects has `mirror`: true, or TIR or TIRO for total
+    internal reflection. Thicknesses are normally negative after an odd number
+    of mirrors. Only a surface that is not a plain sphere has `shape`: its type, conic
     constant and the coefficients that are not zero, by power of the radial
     height (r^4 is CODE V's A, r^6 its B; Q0, Q1 for Q polynomials, which use
     `normalization_radius`). A `type` of other lists CODE V's own names. Only a
@@ -413,6 +417,8 @@ def get_surface_table() -> dict[str, Any]:
     for s, name in enumerate(names):
         exprs[f"{s}.radius"] = f"(RDY {name})"
         exprs[f"{s}.thickness"] = f"(THI {name})"
+        if 0 < s < n - 1:
+            exprs[f"{s}.mode"] = f"(RMD {name})"
     result = engine.evaluate_many(exprs)
     values = result.pop("values", {})
 
@@ -441,6 +447,7 @@ def get_surface_table() -> dict[str, Any]:
                 "thickness": values.get(f"{s}.thickness"),
                 "glass": sd["glasses"][s],
                 "semi_diameter": sd["sds"][s],
+                **({"mirror": edits.MIRROR.get(mode, mode)} if (mode := values.get(f"{s}.mode", "REFR")) != "REFR" else {}),
                 **sd["about"][s],
             }
         )
@@ -534,8 +541,9 @@ def set_surface(
     glass: str | None = None,
     clear_aperture: float | None = None,
     release_solves: bool = False,
+    mirror: bool | None = None,
 ) -> dict[str, Any]:
-    """Change a surface's radius, thickness, glass or clear aperture, and confirm it.
+    """Change a surface's radius, thickness, glass or clear aperture, or make it a mirror, and confirm it.
 
     Give only the fields to change. `radius` 0 means flat. `glass` is a
     catalog name such as `NBK7_SCHOTT`, or `AIR`. Every change is read back;
@@ -543,8 +551,18 @@ def set_surface(
     applied. A thickness or curvature held by a solve (e.g. PIM on the last
     thickness) is refused unless `release_solves` is true, which removes the
     solve first. Returns before/after values and the new EFL.
+
+    `mirror` true makes the surface reflect, false refract again. Thicknesses
+    are measured along +z and light runs along -z after an odd number of
+    mirrors, so they are normally negative after one mirror, positive after
+    two, and so on, also after a fold with `set_decenter`'s bend. Signs are not
+    turned for you: give this surface's `thickness` with its new sign in the
+    same call, and then the ones named in `thickness_signs`, with the image's
+    defocus if it is named. Radii do not
+    change sign. A mirror has the same medium on both sides, so the glass that
+    followed the surface is dropped; to refract again give `glass` as well.
     """
-    return edits.set_surface(engine, surface, radius, thickness, glass, clear_aperture, release_solves)
+    return edits.set_surface(engine, surface, radius, thickness, glass, clear_aperture, release_solves, mirror)
 
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True))

@@ -61,6 +61,10 @@ described in the README's Support section.
   wavelengths. It corrects what the macro gets wrong, then checks every statement
   and every reference ray against the original. A lens that does not come
   through is refused with the reason and left as it was (#17).
+- **Mirrors.** `set_surface` takes `mirror` to make a surface reflect, or refract
+  again, confirmed by read-back. It names the thicknesses whose sign goes
+  against the light after that, and the glass that the change dropped.
+  `get_surface_table` shows which surfaces reflect.
 
 ### Changed
 
