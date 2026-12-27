@@ -1,5 +1,7 @@
 # Stay open source, earn from consulting, and aim for Keysight adoption
 
+**Partly superseded by [ADR 0005](0005-capability-before-keysight.md):** steps 5 to 7 of the order below no longer apply. The rest stands.
+
 codev-mcp stays Apache-2.0, with no licence keys, tiers or trial. Income, if any, comes from consulting and support for mid-size optics firms that already run CODE V teams. The long-term aim is for Keysight to adopt, sponsor or endorse it. We judge Keysight's EULA (May 2025, doc 5991-3402) to be binding on the project: §5.2 needs Keysight's written consent to combine CODE V with third-party software, §4.4 bars products whose principal purpose duplicates CODE V and bars feeding the Software (documentation and data included) to generative AI as prompt input, and §4.5 rules out a hosted service ([research](../research/commercial-readiness.md)). A paid product cannot be built until Keysight has answered, and building one would make Keysight's answer less likely to be yes. Because of §4.4, the manual and glass tools are off by default and a user turns them on with a setting. CODE V's analysis output, which §4.4 permits as AI input, stays on.
 
 The work runs in this order. Nothing commercial happens before the project is safe and its releases can be trusted, because that is what Keysight will judge it on.

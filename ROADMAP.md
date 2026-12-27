@@ -15,11 +15,11 @@ CODE V. Two facts shape the plan:
   the MCP Registry, rather than as a remote connector in claude.ai.
 
 The project stays open source and earns, if at all, from consulting and
-support. Nothing commercial happens before it is safe and its releases are
-trustworthy, and new capability waits for Keysight's answer
-([ADR 0004](docs/adr/0004-open-source-toward-keysight.md), from
-[docs/research/commercial-readiness.md](docs/research/commercial-readiness.md)).
-Phases 4 to 6 follow that order.
+support, and nothing commercial happens before it is safe and its releases
+are trustworthy ([ADR 0004](docs/adr/0004-open-source-toward-keysight.md),
+from [docs/research/commercial-readiness.md](docs/research/commercial-readiness.md)).
+New capability comes first, though, and Keysight is approached alongside it,
+last ([ADR 0005](docs/adr/0005-capability-before-keysight.md)).
 
 ## Phase 0: prototype (done)
 
@@ -69,7 +69,7 @@ Covers a designer's main workflow without raw commands.
 - [x] System data (`get_system_data`, `set_fields`, `set_wavelengths`,
   `set_aperture`), confirmed by read-back, with vignetting recomputed when
   fields change and object-space settings refused for an object at infinity.
-- Aspheres and zoom: moved to Phase 6.
+- Aspheres and zoom: moved to Phase 5.
 - Tolerancing:
   - [x] Sensitivities and expected as-built performance (`tolerance_analysis`,
     from TOR, on RMS wavefront or MTF), in sensitivity mode (the lens's own
@@ -152,7 +152,7 @@ What Keysight and a consulting client will judge the project on. Order:
   `insert_surface`, and the `open_lens` path (#20, in 0.3.0).
 - [x] Turn the manual and glass tools off by default, with a setting that
   turns them on and a README note on EULA §4.4 (#21, in 0.3.0).
-- [ ] The clean-install trial (#14, Phase 3's done test), now on 0.4.0.
+- [ ] The clean-install trial (#14, Phase 3's done test), now on 0.5.0.
 - Trustworthy releases:
   - [x] A lockfile, with the locked versions installed by every channel
     (#22, in 0.4.0).
@@ -174,7 +174,44 @@ What Keysight and a consulting client will judge the project on. Order:
 suite on both CODE V versions, and no tool outside the ask list can run an
 arbitrary CODE V command.
 
-## Phase 5: Keysight
+## Phase 5: capability for lens designers
+
+Claude already has CODE V for the calculations. What it can add is keeping
+track of the requirements, catching what was missed and doing the repetitive
+comparisons. The first two items do that on every project; the next three
+widen the range of lenses. In this order, one at a time:
+
+- [ ] **Spec sheet.** Record a lens's requirements once (first-order data,
+  image quality per field, distortion, packaging), check any version of the
+  lens against them with pass or fail and the margin, and compare snapshots.
+- [ ] **Manufacturability check.** Edge and centre thickness, sag at the clear
+  aperture, margins above the limits, diameter growth against a snapshot
+  (#31); glass availability in tiers that compare across catalogues (#33);
+  one glass swapped on several surfaces in one call (#36).
+- [ ] **Aspheres, conics, decenters and tilts**: typed edits with read-back,
+  and as variables in `set_variables` and `optimize`.
+- [ ] **MTF through focus and in object space** (#16), and reversing a system
+  with its aperture kept (#17).
+- [ ] **Zoom and multi-configuration editing.**
+- [ ] **Global search**, run unattended, with the candidates ranked by their
+  as-built performance as well as the nominal one.
+- [ ] **Handoff to manufacturing**: test-plate fitting, vendor catalog lenses
+  (#15), and a report with the prescription, tolerances and yield.
+- [ ] **A pilot** with three to five designers on their own lenses, noting
+  where they fall back to `run_command` or give up. Their notes reorder what
+  comes next.
+
+Tools that read the data CODE V ships, such as its vendor catalogs, stay off
+until the user turns them on, like the manual and glass tools.
+
+**Done when** a designer in the pilot takes one of their own lenses from its
+requirements to a toleranced design with a passing spec sheet, using
+`run_command` at most once.
+
+## Alongside, last: Keysight
+
+A side item: it holds nothing else up, and starts once the pilot has results
+to show.
 
 - A short, fixed-fee legal review of EULA §4.2, §4.4 and §5.2 and the name,
   used to draft the questions to Keysight.
@@ -197,18 +234,12 @@ arbitrary CODE V command.
 - Ask whether a licensed machine may run the live suite unattended in CI.
 - Parked until Keysight answers: a paid product, LightTools, renaming.
 
-## Phase 6: capability for CODE V teams
-
-After Keysight's answer, in this order: typed edits for aspheres and conics,
-decenters and tilts, and edge thickness; MTF in object space and through
-focus (#16); zoom and multi-configuration editing; vendor catalog lenses
-(#15).
-
 ## Risks
 
 - Keysight's EULA: sections 5.2 (integration with third-party software) and
   4.4 (prompt input to generative AI) read literally against this project.
-  The largest unknown. A site's separate signed agreement, or an older
+  The largest unknown, and building first raises what a refusal would cost
+  (ADR 0005). A site's separate signed agreement, or an older
   Synopsys-era contract, may override it.
 - Most testing needs a CODE V licence, so CI covers only the unit layer.
 - Windows-only, single maintainer.
