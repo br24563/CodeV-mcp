@@ -2,7 +2,7 @@
 
     .venv\\Scripts\\python.exe scripts\\reverse_test.py
     .venv\\Scripts\\python.exe scripts\\reverse_test.py quality crash     (only these parts)
-    .venv\\Scripts\\python.exe scripts\\reverse_test.py --sweep [K/N]
+    .venv\\Scripts\\python.exe scripts\\reverse_test.py --sweep [K/N [LENS ...]]
 
 Reverses lenses twice and compares them with the original, as CODE V writes
 them out; checks that lenses at finite distances keep their wavefront error in
@@ -174,9 +174,10 @@ def crash() -> None:
     check("and it can be reversed then", r["ok"], r)
 
 
-def sweep(part: str) -> None:
+def sweep(part: str, only: list[str]) -> None:
     k, n = (int(x) for x in part.split("/"))
     names = sorted(p.stem for p in (Path(server.reference.find_install_dir() or "C:/CODEV202503") / "lens").glob("*.len"))[k - 1::n]
+    names = [name for name in names if not only or name in only]
     for name in names:
         start, t = lens(name), time.monotonic()
         first = server.reverse_system(discard=True)
@@ -204,7 +205,7 @@ def main() -> int:
     try:
         if "--sweep" in sys.argv:
             rest = sys.argv[sys.argv.index("--sweep") + 1:]
-            sweep(rest[0] if rest else "1/1")
+            sweep(rest[0] if rest else "1/1", rest[1:])
         else:
             wanted = sys.argv[1:]
             for part in (twice, quality, followers, refusals, crash):
