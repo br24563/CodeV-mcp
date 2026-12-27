@@ -209,7 +209,11 @@ def main() -> int:
             glass_swaps(tmp)
     finally:
         server.stop_session()
-        shutil.rmtree(tmp, ignore_errors=True)
+        for _ in range(20):  # CODE V keeps its starting directory open briefly after stopping
+            shutil.rmtree(tmp, ignore_errors=True)
+            if not tmp.exists():
+                break
+            time.sleep(0.5)
     print("\nMANUFACTURABILITY TEST", f"FAILED: {failures}" if failures else "PASSED")
     return 1 if failures else 0
 
