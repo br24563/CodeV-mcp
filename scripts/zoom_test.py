@@ -272,6 +272,7 @@ def refusals() -> None:
         "set_surface thickness": lambda: server.set_surface(2, thickness=5.5),
         "set_surface radius": lambda: server.set_surface(1, radius=20.0),
         "set_surface glass": lambda: server.set_surface(1, glass="NBK7_SCHOTT"),
+        "set_surface mirror": lambda: server.set_surface(1, mirror=True),
         "set_surface clear aperture": lambda: server.set_surface(1, clear_aperture=6.0),
         "set_asphere": lambda: server.set_asphere(5, conic=-1.0),
         "set_decenter": lambda: server.set_decenter(3, tilt_alpha=1.0),

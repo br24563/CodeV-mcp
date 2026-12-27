@@ -242,7 +242,8 @@ def set_surface(
     if glass is not None and (problem := glass_error(glass)):
         return {"ok": False, "surface": surface, "failed_field": "glass", "error_detail": problem}
 
-    given = {"thickness": thickness, "radius": radius, "glass": glass, "clear_aperture": clear_aperture}
+    # A mirror takes the medium before it in place of its glass.
+    given = {"thickness": thickness, "radius": radius, "glass": mirror or glass, "clear_aperture": clear_aperture}
 
     def fn(ops: Ops) -> dict:
         n = _name(ops, surface)
