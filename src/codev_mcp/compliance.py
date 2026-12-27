@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from codev_mcp import analyses, apertures, requirements, snapshots, thickness
+from codev_mcp import analyses, apertures, focus, requirements, snapshots, thickness
 from codev_mcp.engine import CodeVEngine, Ops
 from codev_mcp.optimize import EQUALITY_TOLERANCE
 from codev_mcp.requirements import QUANTITIES, SheetError
@@ -33,6 +34,9 @@ NOTE = ("margin is how far the value is inside its limit, negative outside it, i
         f"{EQUALITY_TOLERANCE:g} of it, which optimize also counts as met. Image quality is nominal, polychromatic and "
         "at the lens's own focus. A requirement that is not_checked is not a pass.")
 
+FOCUS_STEPS = 21  # over the first range; as close together over the wider ones
+WIDER = (1, 2, 4)  # times that range, until the depth of focus ends inside it
+
 Readings = Sequence[tuple[float, dict[str, Any], dict[str, Any]]]
 
 
@@ -44,30 +48,44 @@ class NotMeasured(Exception):
         self.readings = readings
 
 
+class LensChanged(Exception):
+    """The lens could not be put back after a measurement. ``result`` is for the caller, with where its copy is."""
+
+    def __init__(self, result: dict[str, Any]) -> None:
+        super().__init__(result["error_detail"])
+        self.result = result
+
+
 def _doubted(warning: str, key: tuple) -> bool:
     """Whether a warning is a doubt about this step, whose key is (what, zoom, field, ...).
 
     CODE V warns about a field's reference rays whichever field is evaluated.
     """
     m = _DOUBTS.search(warning)
-    return bool(m) and (m["field"] is None or int(m["field"]) == key[2])
+    if not m or m["field"] is None:
+        return bool(m)
+    return int(m["field"]) in (key[2] if isinstance(key[2], tuple) else (key[2],))
 
 
 class _Lens:
-    """The lens in the session while its requirements are checked. Measures each thing once."""
+    """The lens in the session while its requirements are checked. Measures each thing once.
 
-    def __init__(self, ops: Ops) -> None:
+    ``copy`` is where the lens is kept while a measurement changes it.
+    """
+
+    def __init__(self, ops: Ops, copy: Path) -> None:
         self.ops = ops
+        self.copy = copy
         self.now = requirements.conditions(ops)
         self.warnings: list[str] = []
-        self._until = time.monotonic() + BUDGET_S
+        self.until = time.monotonic() + BUDGET_S
         self._seen: dict[Any, tuple[bool, Any]] = {}
         self.zooms = self._active_zooms()
 
     def once(self, key: tuple, step: Callable[[], Any]) -> Any:
         """The step's result, or NotMeasured if CODE V reported an error while it ran, whatever it returned."""
         if key not in self._seen:
-            if time.monotonic() > self._until:
+            if time.monotonic() > self.until:
                 raise NotMeasured(f"the check ran out of time ({BUDGET_S:g} s) before this one")
 
             def run() -> Any:
@@ -193,25 +211,60 @@ def _magnification(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Re
     return [(abs(lens.item("RED", zoom)), {}, {})]
 
 
+def _results(lens: _Lens, key: tuple, step: Callable[[], dict]) -> dict:
+    """What an analysis returns, unless it says that it does not cover this lens."""
+    r = lens.once(key, step)
+    if "copy" in r:
+        raise LensChanged(r)
+    if "results" not in r:
+        raise NotMeasured(r["error_detail"])
+    return r
+
+
 def _row(lens: _Lens, key: str, zoom: int, step: Callable[[], dict]) -> dict:
     """One field's row from an analysis of analyses.py."""
     lens.need_specified_beam(zoom)
-    row = lens.once(key, step)["results"][0]
+    row = _results(lens, key, step)["results"][0]
     if "error" in row:
         raise NotMeasured(row["error"])
     return row
 
 
 def _mtf(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Readings:
-    frequency = entry["frequency"]
+    frequency, space = entry["frequency"], lens.copy if "frequency_space" in entry else None
     try:
-        row = _row(lens, ("mtf", zoom, field, frequency), zoom,
-                   lambda: analyses.mtf_in(lens.ops, [frequency], zoom, [field], True, 0))
+        row = _row(lens, ("mtf", zoom, field, frequency, bool(space)), zoom,
+                   lambda: analyses.mtf_in(lens.ops, [frequency], zoom, [field], True, 0, space))
     except NotMeasured as exc:
         cutoff = "; the frequency may be beyond the lens's cutoff" if "calculation failed" in str(exc) else ""
         raise NotMeasured(f"{exc}{cutoff if 'cutoff' not in str(exc) else ''}") from None
     wanted = [entry["azimuth"]] if "azimuth" in entry else ["tan", "rad"]
-    return [(row[{"tan": "azimuth_90", "rad": "azimuth_0"}[a]]["modulation"], {"azimuth": a}, {}) for a in wanted]
+    cells = {a: row[{"tan": "azimuth_90", "rad": "azimuth_0"}[a]] for a in wanted}
+    return [(c["modulation"], {"azimuth": a}, {"image_frequency": c["image_frequency"]} if space else {}) for a, c in cells.items()]
+
+
+def _depth_of_focus(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Readings:
+    """The range of image positions that keeps every named field above the threshold, in both azimuths."""
+    lens.need_focal()
+    lens.need_specified_beam(zoom)
+    fields = entry.get("fields") or list(range(1, len(lens.now["fields"]) + 1))
+    frequency, threshold, object_space = entry["frequency"], entry["threshold"], "frequency_space" in entry
+    for times in WIDER:
+        def through_focus() -> dict:
+            half = focus.half_range(lens.ops, zoom, "image", [frequency], object_space) * times
+            return focus.through_focus_in(
+                lens.ops, lens.copy, [frequency], zoom, fields, focus_range=[-half, half], threshold=threshold,
+                steps=(FOCUS_STEPS - 1) * times + 1, object_space=object_space, until=lens.until)
+
+        block = _results(lens, ("focus", zoom, tuple(fields), frequency, threshold, object_space, times), through_focus)["results"][0]
+        if failed := next((c for c in block["curves"] if "error" in c), None):
+            raise NotMeasured(f"field {failed['field']}: {failed['error']}")
+        best = block["all_fields"]
+        depth = best["depth"]
+        if "at_range_end" not in best and "beyond_range" not in (depth or {}):
+            return [(depth["width"] if depth else 0.0, {}, {k: best[k] for k in ("best_focus", "lowest_modulation")})]
+    raise NotMeasured("it does not end within the range of image positions that was looked at. Look with "
+                      "get_mtf_through_focus and a wider focus_range")
 
 
 def _rms_spot(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Readings:
@@ -261,6 +314,7 @@ MEASURES: dict[str, Callable[[_Lens, dict, int, int | None], Readings]] = {
     "center_thickness": _element("center_thickness"),
     "magnification": _magnification,
     "mtf": _mtf,
+    "depth_of_focus": _depth_of_focus,
     "rms_spot_diameter": _rms_spot,
     "rms_wavefront": _rms_wavefront,
     "strehl": _strehl,
@@ -288,7 +342,7 @@ def _out_of_date(entry: dict[str, Any], now: dict[str, Any]) -> str | None:
     old, new = (requirements.unit_of(entry["quantity"], c) for c in (then, now))
     if old != new:
         return f"its limit is in {old or 'other units'} and the lens is now in {new or 'other units'}. {again}"
-    if entry["quantity"] == "mtf" and then.get("angle_unit") != now["angle_unit"]:
+    if "frequency" in entry and then.get("angle_unit") != now["angle_unit"]:
         return f"its frequency was given for {'an afocal' if then.get('angle_unit') else 'a focal'} lens. {again}"
     for f in entry.get("fields", []):
         there = then["fields"][f - 1:f], now["fields"][f - 1:f]
@@ -377,9 +431,9 @@ def _verdict(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"verdict": "fail" if counts["fail"] else "incomplete" if counts["not_checked"] else "pass", "counts": counts}
 
 
-def _examine(ops: Ops, sheet: dict[str, Any]) -> dict[str, Any]:
+def _examine(ops: Ops, sheet: dict[str, Any], copy: Path) -> dict[str, Any]:
     """The lens in the session against a spec sheet, with what there is to say about it in ``remarks``."""
-    lens = _Lens(ops)
+    lens = _Lens(ops, copy)
     entries = sheet["requirements"]
     rows = [_judge_entry(lens, e) for e in entries]
     title = requirements.title_of(ops)
@@ -400,17 +454,22 @@ def _examine(ops: Ops, sheet: dict[str, Any]) -> dict[str, Any]:
 
 
 def check(engine: CodeVEngine, lens: str | None = None) -> dict:
+    copy = snapshots.attempt_copy(engine, "before-check")
+
     def fn(ops: Ops) -> dict:
         try:
             sheet = requirements.sheet_of(engine, lens if lens is not None else requirements.title_of(ops))
         except SheetError as exc:
             return {"ok": False, "error_detail": str(exc)}
-        out = _examine(ops, sheet)
+        try:
+            out = _examine(ops, sheet, copy)
+        except LensChanged as exc:
+            return exc.result
         for text in out.pop("remarks"):
             ops.warn(text)
         return {"spec_sheet": sheet["lens"], **out, "note": NOTE}
 
-    return engine.with_ops(fn, _deadline(engine))
+    return snapshots.name_copy(engine.with_ops(fn, _deadline(engine)), copy)
 
 
 def _deadline(engine: CodeVEngine) -> float:
@@ -442,12 +501,21 @@ def compare(engine: CodeVEngine, labels: list[str], include_current: bool = True
     except SheetError as exc:
         return {"ok": False, "error_detail": str(exc)}
 
+    copy = snapshots.attempt_copy(engine, "before-check")
+
+    def examine_current(ops: Ops) -> dict:
+        try:
+            return _examine(ops, sheet, copy)
+        except LensChanged as exc:
+            return exc.result
+
     results: dict[str, dict] = {}
     for version in ([CURRENT] if include_current else []) + list(listed):
         if version == CURRENT:
-            r = engine.with_ops(lambda ops: _examine(ops, sheet), _deadline(engine))
+            r = snapshots.name_copy(engine.with_ops(examine_current, _deadline(engine)), copy)
         else:
-            r = on_snapshot(engine, version, lambda ops: _examine_version(ops, sheet, strict=lens is None))
+            r = on_snapshot(engine, version, lambda ops: _examine_version(ops, sheet, copy, strict=lens is None))
+            copy.unlink(missing_ok=True)  # of a snapshot, which is still there
         if not r["ok"]:
             return {**r, "error_detail": f"{version}: {r.get('error_detail') or r.get('exception') or r['errors']}"}
         results[version] = {**_failed_version(sheet, r["failed"]), "warnings": r["warnings"]} if "failed" in r else r
@@ -455,11 +523,11 @@ def compare(engine: CodeVEngine, labels: list[str], include_current: bool = True
             "warnings": [f"{v}: {t}" for v, r in results.items() for t in dict.fromkeys(r["remarks"] + r["warnings"])]}
 
 
-def _examine_version(ops: Ops, sheet: dict[str, Any], strict: bool) -> dict[str, Any]:
+def _examine_version(ops: Ops, sheet: dict[str, Any], copy: Path, strict: bool) -> dict[str, Any]:
     title = requirements.title_of(ops)
     if strict and title != sheet["lens"]:  # not known before: the snapshot index had lost it
         return {"failed": f"the snapshot holds a lens titled {title!r}, not {sheet['lens']!r}"}
-    return _examine(ops, sheet)
+    return _examine(ops, sheet, copy)
 
 
 def _failed_version(sheet: dict[str, Any], reason: str) -> dict[str, Any]:

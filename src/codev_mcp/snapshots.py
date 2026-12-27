@@ -314,6 +314,33 @@ def attempt(ops: Ops, copy: Path, change: Callable[[], dict]) -> dict:
     return {**out, "error_detail": out["error_detail"] + " The lens is as it was before the call."}
 
 
+def borrow(ops: Ops, copy: Path, use: Callable[[], dict]) -> dict:
+    """Let ``use`` change the lens to find something out, and put it back afterwards, whatever happens.
+
+    Returns what ``use`` returns. If it raises, ``ok`` is false and
+    ``error_detail`` says why. If the lens cannot be put back, ``copy`` is where it is.
+    """
+    own = fingerprint(ops)
+    r = ops.cmd(f'sav "{copy}"')
+    if r["errors"] or not copy.is_file():
+        return {"ok": False, "error_detail": "Could not save a copy of the lens to go back to, so nothing was done."}
+    try:
+        out = use()
+    except Exception as exc:
+        out = {"ok": False, "error_detail": str(exc) if isinstance(exc, (CodeVError, ValueError))
+               else f"{type(exc).__name__}: {exc}"}
+    try:
+        problem = put_back(ops, copy, own)
+    except Exception as exc:
+        problem = {"differences": [f"{type(exc).__name__}: {exc}"]}
+    if problem:
+        why = "" if out.get("ok", True) else f"{out['error_detail']} "
+        return {"ok": False, **problem, "copy": str(copy), "error_detail": f"{why}The lens could not be put back as it was. A "
+                f"copy from before is in {copy}: open it with open_lens."}
+    copy.unlink(missing_ok=True)
+    return out
+
+
 def attempt_copy(engine: CodeVEngine, stem: str) -> Path:
     """Where ``attempt`` can save its copy."""
     folder = Path(engine.start_dir) / "snapshots"

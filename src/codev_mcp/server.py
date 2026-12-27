@@ -21,7 +21,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, compliance, doctor, edits, inputs, logs, manufacturability, montecarlo, orphans, plots, reference,
+from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo, orphans, plots, reference,
                        requirements as spec_sheets, settings, shape_edits, shapes, snapshots, support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
@@ -791,16 +791,60 @@ def get_mtf(
     fields: list[int] | None = None,
     diffraction: bool = True,
     nrd: int = 0,
+    frequency_space: Literal["image", "object"] = "image",
 ) -> dict[str, Any]:
     """MTF modulation per field and spatial frequency, at azimuths 0 and 90.
 
-    `frequencies` are in cycles/mm at the image. For fields along Y,
+    `frequencies` are in cycles/mm at the image, or on the object with
+    `frequency_space` "object", for a specification written there. Do not
+    convert by hand: each is then divided by the real magnification at that
+    field and azimuth, which distortion makes differ from the paraxial one,
+    and every row gives the magnification and both frequencies. Refused for an
+    object at infinity and for an afocal system.
+
+    For fields along Y,
     azimuth 0 is radial and 90 is tangential. Each row also gives the
     diffraction-limit modulation at that frequency. Set `diffraction` false
     for geometrical MTF. `nrd` 0 uses CODE V's default of 60. `warnings` says
     when a user aperture on the stop, not the EPD, FNO or NA, sets the beam.
     """
-    return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd)
+    return analyses.mtf(engine, frequencies, zoom, fields, diffraction, nrd, frequency_space == "object")
+
+
+@mcp.tool(annotations=_read_only())
+def get_mtf_through_focus(
+    frequencies: list[float],
+    zoom: int = 1,
+    fields: list[int] | None = None,
+    shift: Literal["image", "object"] = "image",
+    focus_range: list[float] | None = None,
+    steps: int = 21,
+    threshold: float | None = None,
+    frequency_space: Literal["image", "object"] = "image",
+    diffraction: bool = True,
+    nrd: int = 0,
+) -> dict[str, Any]:
+    """MTF through focus: best focus per field, the best compromise over the fields, and the depth of focus or of field.
+
+    Moves the image surface (`shift` "image", depth of focus) or a finite
+    object without refocusing (`shift` "object", depth of field), and gives the
+    modulation at each of `positions`, 0 being where it is now. Positive is away
+    from the lens for both. The lens, its solves and variables are put back.
+
+    Per frequency: `curves` for every field and azimuth (0 radial, 90
+    tangential, for fields along Y) with `best_focus`; `fields`, the best focus
+    of each field; `all_fields`, the focus at which the lowest modulation of
+    all is highest, and what each field gets there. With `threshold`, a
+    modulation such as 0.3, each has `depth`: the range around its best focus
+    that stays at or above it, or null if it never gets there. The depth of
+    `all_fields` is the one that holds for the whole image.
+
+    `focus_range` is [from, to] in lens units, by default set from the f-number
+    and lowest frequency. If `at_range_end` or `beyond_range` appears, widen it.
+    `frequency_space` is as for `get_mtf`.
+    """
+    return focus.through_focus(engine, frequencies, zoom=zoom, fields=fields, shift=shift, focus_range=focus_range, steps=steps,
+                               threshold=threshold, object_space=frequency_space == "object", diffraction=diffraction, nrd=nrd)
 
 
 # -- requirements (the spec sheet) ----------------------------------------------
@@ -809,20 +853,26 @@ def get_mtf(
 class Requirement(BaseModel):
     quantity: Literal[
         "efl", "fno", "na", "epd", "back_focus", "overall_length", "total_track", "lens_diameter",
-        "edge_thickness", "center_thickness", "magnification", "mtf", "rms_spot_diameter", "rms_wavefront", "strehl", "distortion",
+        "edge_thickness", "center_thickness", "magnification", "mtf", "depth_of_focus",
+        "rms_spot_diameter", "rms_wavefront", "strehl", "distortion",
     ] = Field(description="efl; fno and na (image side; working values for a finite object); epd; back_focus (last "
               "surface to image); overall_length (first to last surface, without the image distance); total_track "
               "(first surface to image); lens_diameter (largest clear diameter of any glass or mirror surface, without "
               "edge allowance); edge_thickness and center_thickness (of every glass element, each on its own; as "
               "check_manufacturability measures them); magnification (image size over object size, positive whether or not the image is "
-              "inverted); mtf (modulation 0 to 1); rms_spot_diameter (a diameter, not a radius); rms_wavefront "
+              "inverted); mtf (modulation 0 to 1); depth_of_focus (width of the range of image positions in which the "
+              "modulation at `frequency` stays at or above `threshold` in every named field and both azimuths, around "
+              "their best common focus, as get_mtf_through_focus gives it); rms_spot_diameter (a diameter, not a radius); rms_wavefront "
               "(waves); strehl (0 to 1, from the PSF); distortion (largest size over the field, in %). Lengths are in "
               "lens units.")
     target: float | None = Field(default=None, description="Wanted value; needs `tolerance`.")
     tolerance: float | None = Field(default=None, description="Allowed deviation from `target`, plus and minus.")
     min: float | None = Field(default=None, description="Lowest value allowed.")
     max: float | None = Field(default=None, description="Highest value allowed. Can be given with `min`.")
-    frequency: float | None = Field(default=None, description="For mtf: cycles/mm at the image (afocal: per angle unit).")
+    frequency: float | None = Field(default=None, description="For mtf and depth_of_focus: cycles/mm at the image (afocal: per angle unit).")
+    frequency_space: Literal["image", "object"] | None = Field(default=None, description="'object' if `frequency` is in "
+                                                               "cycles/mm on the object, which must be at a finite distance.")
+    threshold: float | None = Field(default=None, description="For depth_of_focus: a modulation, 0 to 1.")
     azimuth: Literal["tan", "rad"] | None = Field(default=None, description="For mtf; omit for the worse of both.")
     wavelength: int | None = Field(default=None, description="For rms_wavefront and strehl: a wavelength number; omit "
                                    "for polychromatic.")
@@ -838,7 +888,7 @@ def set_requirements(requirements: list[Requirement] | None = None, remove: list
 
     Each requirement is a target with a tolerance, a min, a max, or a min and a
     max. They add to those already recorded; one on the same quantity,
-    frequency, azimuth, wavelength, fields and zooms replaces the earlier one,
+    frequency, threshold, azimuth, wavelength, fields and zooms replaces the earlier one,
     listed in `replaced`. `remove` takes ids (from list_requirements). All or
     nothing.
 

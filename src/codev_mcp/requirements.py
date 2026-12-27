@@ -30,7 +30,7 @@ READ_TRIES = 5  # as for the snapshot index: another program can hold the file o
 # CODE V gives every lens started from scratch this title.
 _NOT_A_TITLE = re.compile(r"\s*$|New lens from CVMACRO:", re.IGNORECASE)
 LIMITS = ("target", "tolerance", "min", "max")
-OPTIONS = ("frequency", "azimuth", "wavelength", "fields", "zooms")
+OPTIONS = ("frequency", "frequency_space", "threshold", "azimuth", "wavelength", "fields", "zooms")
 
 
 @dataclass(frozen=True)
@@ -39,6 +39,7 @@ class Quantity:
 
     unit: str = ""  # "length": lens units; "image": the same, or the angle unit of an afocal lens
     per_field: bool = False
+    together: bool = False  # one value for the named fields together
     image: bool = False  # depends on the fields and the aperture
     options: tuple[str, ...] = ()
     lowest: float | None = 0.0  # None: may be negative
@@ -57,7 +58,8 @@ QUANTITIES = {
     "edge_thickness": Quantity("length", image=True),
     "center_thickness": Quantity("length"),
     "magnification": Quantity(),
-    "mtf": Quantity(per_field=True, image=True, options=("frequency", "azimuth"), highest=1.0),
+    "mtf": Quantity(per_field=True, image=True, options=("frequency", "frequency_space", "azimuth"), highest=1.0),
+    "depth_of_focus": Quantity("length", together=True, image=True, options=("frequency", "frequency_space", "threshold")),
     "rms_spot_diameter": Quantity("image", per_field=True, image=True),
     "rms_wavefront": Quantity("waves", per_field=True, image=True, options=("wavelength",)),
     "strehl": Quantity(per_field=True, image=True, options=("wavelength",), highest=1.0),
@@ -130,7 +132,7 @@ def entry_from(given: dict[str, Any], cond: dict[str, Any]) -> dict[str, Any]:
     if kind is None:
         raise ValueError(f"Quantity {name!r} is not one of {', '.join(QUANTITIES)}.")
     entry: dict[str, Any] = {"quantity": name}
-    for key in (*LIMITS, "frequency"):
+    for key in (*LIMITS, "frequency", "threshold"):
         if given.get(key) is not None:
             entry[key] = float(given[key])
             if not math.isfinite(entry[key]):
@@ -151,18 +153,24 @@ def entry_from(given: dict[str, Any], cond: dict[str, Any]) -> dict[str, Any]:
         if value is not None and kind.lowest is not None and value < kind.lowest:
             raise ValueError(f"{name}: it is judged by its size, so a limit cannot be negative; got {value:g}.")
 
-    for option in ("frequency", "azimuth", "wavelength"):
+    for option in ("frequency", "frequency_space", "threshold", "azimuth", "wavelength"):
         if given.get(option) is not None and option not in kind.options:
             raise ValueError(f"{name} takes no {option}.")
     if "frequency" in kind.options and not entry.get("frequency", 0) > 0:
-        raise ValueError(f"{name}: give a frequency above 0 (cycles/mm at the image).")
+        raise ValueError(f"{name}: give a frequency above 0 (cycles/mm at the image, or in object space with frequency_space).")
+    if given.get("frequency_space") not in (None, "image"):  # "image" is what leaving it out means
+        if given["frequency_space"] != "object":
+            raise ValueError(f"{name}: frequency_space is 'image' or 'object'.")
+        entry["frequency_space"] = "object"
+    if "threshold" in kind.options and not 0 < entry.get("threshold", 0) < 1:
+        raise ValueError(f"{name}: give the threshold that the modulation must stay above, between 0 and 1, so 30% is 0.3.")
     if given.get("azimuth") is not None:
         if given["azimuth"] not in ("tan", "rad"):
             raise ValueError(f"{name}: azimuth is 'tan' or 'rad'; leave it out for the worse of both.")
         entry["azimuth"] = given["azimuth"]
     if given.get("wavelength") is not None:
         entry["wavelength"] = _numbers([int(given["wavelength"])], len(cond["wavelengths"]), "wavelength", name)[0]
-    if given.get("fields") is not None and not kind.per_field:
+    if given.get("fields") is not None and not (kind.per_field or kind.together):
         raise ValueError(f"{name} is not measured per field; leave fields out.")
     entry["fields"] = _numbers(given.get("fields"), len(cond["fields"]), "field", name)
     entry["zooms"] = _numbers(given.get("zooms"), cond["zooms"], "zoom", name)
@@ -173,10 +181,14 @@ def entry_from(given: dict[str, Any], cond: dict[str, Any]) -> dict[str, Any]:
 
 
 def _id(entry: dict[str, Any]) -> str:
-    """What the requirement is on, without its limits: `mtf 50 tan F1,3 Z2`."""
+    """What the requirement is on, without its limits: `mtf 50 tan F1,3 Z2`, `depth_of_focus 20 object at 0.3`."""
     parts = [entry["quantity"]]
     if "frequency" in entry:
         parts.append(f"{entry['frequency']:.12g}")
+    if "frequency_space" in entry:
+        parts.append(entry["frequency_space"])
+    if "threshold" in entry:
+        parts.append(f"at {entry['threshold']:.12g}")
     if "azimuth" in entry:
         parts.append(entry["azimuth"])
     for key, letter in (("wavelength", "W"), ("fields", "F"), ("zooms", "Z")):

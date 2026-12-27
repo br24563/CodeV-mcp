@@ -542,6 +542,95 @@ def test_a_slow_check_is_given_longer_than_the_call_deadline(eng, monkeypatch):
     assert compliance.check(eng)["verdict"] == "pass"
 
 
+# -- frequencies in object space, and depth of focus ------------------------------
+
+
+@pytest.fixture
+def finite(eng):
+    fake = eng.fake
+    fake.surfaces[0]["thi"] = 100.0
+    fake.field_type, fake.fx, fake.fy = "OBJ", [0.0, 0.0, 0.0], [0.0, 10.0, 20.0]
+    fake.values["(RED Z1)"] = 0.5
+    fake.project = lambda x, y: (-0.5 * x, -0.5 * y)
+    return eng
+
+
+def test_mtf_at_an_object_space_frequency(finite):
+    finite.fake.mtf_at = lambda z, f, freq, az, fake: 0.4 if freq == pytest.approx(10) else 0.9
+    before = finite.fake._lens()
+    r = check(finite, {"quantity": "mtf", "frequency": 5, "frequency_space": "object", "min": 0.3},
+              {"quantity": "mtf", "frequency": 5, "min": 0.3})
+    assert [(x["id"], x["value"]) for x in r["requirements"]] == [("mtf 5 object", 0.4), ("mtf 5", 0.9)]
+    assert r["requirements"][0]["image_frequency"] == pytest.approx(10)
+    assert finite.fake._lens() == before
+    assert requirements.list_requirements(finite, None)["requirements"][0]["frequency_space"] == "object"
+
+
+def test_frequency_space_image_is_the_default_and_leaves_the_id_alone(eng):
+    assert record(eng, {"quantity": "mtf", "frequency": 5, "frequency_space": "image", "min": 0.3})["added"] == ["mtf 5"]
+
+
+def test_object_space_frequencies_need_a_finite_object(eng):
+    row = only(check(eng, {"quantity": "mtf", "frequency": 5, "frequency_space": "object", "min": 0.3}))
+    assert row["status"] == "not_checked" and "infinity" in row["not_checked"][0]["reason"]
+
+
+def through_focus(widths, best=0.0):
+    """Curves over the image position that cross 0.4 at ``widths[field]`` / 2 from their best focus."""
+    def at(z, f, freq, az, fake):
+        return max(0.8 - 0.4 * abs(fake.surfaces[-1]["thi"] - best) / (widths[f - 1] / 2), 0.01)
+    return at
+
+
+DEPTH = {"quantity": "depth_of_focus", "frequency": 20, "threshold": 0.4}
+
+
+def test_depth_of_focus_is_what_all_fields_share(eng):
+    eng.fake.mtf_at = through_focus([0.3, 0.1, 0.2])
+    before = eng.fake._lens()
+    r = check(eng, {**DEPTH, "min": 0.08}, {**DEPTH, "min": 0.25, "fields": [1]})
+    all_fields, first = r["requirements"]
+    assert all_fields["id"] == "depth_of_focus 20 at 0.4" and all_fields["value"] == pytest.approx(0.1, rel=0.02)
+    assert all_fields["limit"] == ">= 0.08 mm" and all_fields["best_focus"] == pytest.approx(0, abs=1e-3)
+    assert first["id"] == "depth_of_focus 20 at 0.4 F1" and first["value"] == pytest.approx(0.3, rel=0.02)
+    assert r["verdict"] == "pass" and eng.fake._lens() == before
+
+
+def test_depth_of_focus_wider_than_the_first_range(eng):
+    eng.fake.mtf_at = through_focus([1.0, 1.0, 1.0])  # the range starts at +/- 0.28
+    assert only(check(eng, {**DEPTH, "min": 0.5}))["value"] == pytest.approx(1.0, rel=0.02)
+
+
+def test_depth_of_focus_is_0_where_the_modulation_never_gets_there(eng):
+    eng.fake.mtf_at = lambda z, f, freq, az, fake: 0.35 - abs(fake.surfaces[-1]["thi"])
+    row = only(check(eng, {**DEPTH, "min": 0.05}))
+    assert row["status"] == "fail" and row["value"] == 0.0 and row["lowest_modulation"] == pytest.approx(0.35, abs=0.01)
+
+
+def test_depth_of_focus_without_an_end_is_not_checked(eng):
+    eng.fake.mtf_at = lambda z, f, freq, az, fake: 0.6
+    row = only(check(eng, {**DEPTH, "min": 0.05}))
+    assert row["status"] == "not_checked" and "range" in row["not_checked"][0]["reason"]
+
+
+@pytest.mark.parametrize("entry, message", [
+    ({"quantity": "depth_of_focus", "frequency": 20, "min": 0.1}, "threshold"),
+    ({**DEPTH, "threshold": 40, "min": 0.1}, "0.3"),
+    ({"quantity": "depth_of_focus", "threshold": 0.4, "min": 0.1}, "frequency"),
+    ({"quantity": "mtf", "frequency": 20, "threshold": 0.4, "min": 0.1}, "threshold"),
+    ({"quantity": "efl", "frequency_space": "object", "min": 0.1}, "frequency_space"),
+])
+def test_options_that_do_not_fit_are_refused(eng, entry, message):
+    assert message in refused(eng, entry)
+
+
+def test_a_lens_that_could_not_be_put_back_stops_the_check(finite, monkeypatch):
+    record(finite, {"quantity": "mtf", "frequency": 5, "frequency_space": "object", "min": 0.3}, {"quantity": "efl", "min": 1})
+    monkeypatch.setattr(snapshots, "put_back", lambda *a: {"errors": ["no"]})
+    r = compliance.check(finite)
+    assert not r["ok"] and "could not be put back" in r["error_detail"] and Path(r["copy"]).is_file()
+
+
 # -- the tools ------------------------------------------------------------------
 
 
