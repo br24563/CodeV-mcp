@@ -17,7 +17,7 @@ DESTRUCTIVE = {
     "run_command", "open_lens", "save_lens", "stop_session", "set_surface", "set_variables",
     "delete_surface", "set_stop", "restore_snapshot", "delete_snapshot", "start_long_command", "optimize",
     "set_fields", "set_wavelengths", "set_aperture", "set_tolerances", "delete_tolerances", "set_requirements",
-    "replace_glass", "set_asphere", "set_decenter", "reverse_system",
+    "replace_glass", "set_asphere", "set_decenter", "reverse_system", "set_zoom",
 }
 
 
@@ -28,7 +28,7 @@ def tools():
 
 
 def test_tool_count(tools):
-    assert len(tools) == 59
+    assert len(tools) == 60
 
 
 def test_every_tool_is_annotated(tools):

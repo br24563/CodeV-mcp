@@ -4,8 +4,8 @@
     .venv\\Scripts\\python.exe scripts\\zoom_test.py --sweep [K/N]
 
 Parts, all of them by default: build (a zoom made from the Cooke triplet, edited
-and taken back), kinds (every kind of value zoomed, changed at one position and
-made the same again), refusals (no other tool overwrites a zoomed value),
+and taken back), surfaces and system (every kind of value zoomed, changed at one
+position and made the same again), refusals (no other tool overwrites a zoomed value),
 optimize (a different focal length at each position, weights, variables at
 chosen positions). Each takes a CODE V licence seat for less than a minute, and
 they can run side by side if they do not start at the same moment.
@@ -161,30 +161,7 @@ def build() -> None:
 # -- every kind of value ----------------------------------------------------------
 
 
-def kinds() -> None:
-    triplet(3)
-    server.set_asphere(5, shape="even_asphere", conic=0.0)
-    server.set_asphere(6, shape="odd_asphere")
-    server.set_decenter(3, kind="decenter_and_return", tilt_alpha=0.0)
-    cases = [
-        ({"parameter": "radius", "surface": 1}, [21.0, 0.0, 23.0], 22.0, "(RDY S1 Z{})"),
-        ({"parameter": "thickness", "surface": 0}, [1000.0, 1e11, 3000.0], 2000.0, "(THI S0 Z{})"),
-        ({"parameter": "thickness", "surface": 6}, [None, 41.0, 42.0], None, "(THI S6 Z{})"),
-        ({"parameter": "clear_aperture", "surface": 1}, [7.0, 8.0, 9.0], 7.5, "(CIR S1 Z{})"),
-        ({"parameter": "conic", "surface": 5}, [-1.0, 0.5, 2.0], -0.25, "(K S5 Z{})"),
-        ({"parameter": "r^4", "surface": 5}, [1e-7, 1.2345678901e-15, -2e-9], 3e-8, "(A S5 Z{})"),
-        ({"parameter": "r^4", "surface": 6}, [1e-7, 2e-8, -2e-9], 3e-8, "(SCO S6 C5 Z{})"),
-        ({"parameter": "tilt_alpha", "surface": 3}, [0.0, 0.1, -0.1], 0.05, "(ADE S3 Z{})"),
-        ({"parameter": "field_x", "field": 3}, [1.0, 2.0, 3.0], 0.0, "(XAN F3 Z{})"),
-        ({"parameter": "field_y", "field": 2}, [10.0, 12.0, 14.0], 13.0, "(YAN F2 Z{})"),
-        ({"parameter": "field_weight", "field": 2}, [1.0, 0.5, 0.0], 0.75, "(WTF F2 Z{})"),
-        ({"parameter": "vuy", "field": 3}, [0.1, 0.2, 0.3], 0.15, "(VUY F3 Z{})"),
-        ({"parameter": "wavelength_weight", "wavelength": 1}, [1.0, 0.0, 3.0], 2.0, "(WTW W1 Z{})"),
-        ({"parameter": "reference_wavelength"}, [1.0, 2.0, 3.0], 2.0, "(REF Z{})"),
-        ({"parameter": "stop"}, [3.0, 4.0, 3.0], 3.0, "(STO Z{})"),
-        ({"parameter": "epd"}, [10.0, 9.0, 8.0], 9.5, "(EPD Z{})"),
-        ({"parameter": "fno"}, [4.0, 5.0, 6.0], 4.5, "(FNO Z{})"),
-    ]
+def every_kind(cases: list) -> None:
     for about, values, single, expression in cases:
         label = " ".join(str(v) for v in about.values())
         start = written()
@@ -214,6 +191,37 @@ def kinds() -> None:
         rest = r["zoom"]["values"] if r["ok"] else None
         check(f"{label}: nothing else stays zoomed", rest == [], [rest, sorted(set(written().splitlines()) ^ set(start.splitlines()))])
 
+
+def surfaces() -> None:
+    triplet(3)
+    server.set_asphere(5, shape="even_asphere", conic=0.0)
+    server.set_asphere(6, shape="odd_asphere")
+    server.set_decenter(3, kind="decenter_and_return", tilt_alpha=0.0)
+    every_kind([
+        ({"parameter": "radius", "surface": 1}, [21.0, 0.0, 23.0], 22.0, "(RDY S1 Z{})"),
+        ({"parameter": "thickness", "surface": 0}, [1000.0, 1e11, 3000.0], 2000.0, "(THI S0 Z{})"),
+        ({"parameter": "thickness", "surface": 6}, [None, 41.0, 42.0], None, "(THI S6 Z{})"),
+        ({"parameter": "clear_aperture", "surface": 1}, [7.0, 8.0, 9.0], 7.5, "(CIR S1 Z{})"),
+        ({"parameter": "conic", "surface": 5}, [-1.0, 0.5, 2.0], -0.25, "(K S5 Z{})"),
+        ({"parameter": "r^4", "surface": 5}, [1e-7, 1.2345678901e-15, -2e-9], 3e-8, "(A S5 Z{})"),
+        ({"parameter": "r^4", "surface": 6}, [1e-7, 2e-8, -2e-9], 3e-8, "(SCO S6 C5 Z{})"),
+        ({"parameter": "tilt_alpha", "surface": 3}, [0.0, 0.1, -0.1], 0.05, "(ADE S3 Z{})"),
+    ])
+
+
+def system() -> None:
+    triplet(3)
+    every_kind([
+        ({"parameter": "field_x", "field": 3}, [1.0, 2.0, 3.0], 0.0, "(XAN F3 Z{})"),
+        ({"parameter": "field_y", "field": 2}, [10.0, 12.0, 14.0], 13.0, "(YAN F2 Z{})"),
+        ({"parameter": "field_weight", "field": 2}, [1.0, 0.5, 0.0], 0.75, "(WTF F2 Z{})"),
+        ({"parameter": "vuy", "field": 3}, [0.1, 0.2, 0.3], 0.15, "(VUY F3 Z{})"),
+        ({"parameter": "wavelength_weight", "wavelength": 1}, [1.0, 0.0, 3.0], 2.0, "(WTW W1 Z{})"),
+        ({"parameter": "reference_wavelength"}, [1.0, 2.0, 3.0], 2.0, "(REF Z{})"),
+        ({"parameter": "stop"}, [3.0, 4.0, 3.0], 3.0, "(STO Z{})"),
+        ({"parameter": "epd"}, [10.0, 9.0, 8.0], 9.5, "(EPD Z{})"),
+        ({"parameter": "fno"}, [4.0, 5.0, 6.0], 4.5, "(FNO Z{})"),
+    ])
     r = zoom(changes=[{"parameter": "glass", "surface": 1, "values": ["NBK7_SCHOTT", None, "517.642"]}])
     got = [v for v in r.get("zoom", {}).get("values", []) if v["parameter"] == "glass"]
     check("glasses: a value for each position", r["ok"] and got[0]["values"] == ["NBK7_SCHOTT", "SK16_SCHOTT", "517000.642000"], r)
@@ -330,6 +338,10 @@ def optimize() -> None:
     check("the constraints have their value before", close([c["before"] for c in r["constraints"]], [x["efl"]["before"] for x in rows]))
     check("a zoomed variable is given at each position", {"S2 thickness Z1", "S2 thickness Z2", "S2 thickness Z3", "S1 radius"} <= set(r["variables"]),
           list(r["variables"]))
+    r = server.set_requirements([server.Requirement(quantity="efl", target=t, tolerance=0.1, zooms=[z]) for z, t in enumerate(targets, 1)])
+    sheet = server.check_requirements()
+    check("the spec sheet has a focal length for each position", r["ok"] and [x["status"] for x in sheet["requirements"]] == ["pass"] * 3, sheet)
+
     r = aut(constraints=[{"quantity": "OAL", "max": 1.0 + value("(OAL Z1)")}], cycles=1)
     check("a constraint without a position is said to hold at position 1 only", "OAL" in r.get("zoom_note", ""), r.get("zoom_note"))
 
@@ -346,10 +358,6 @@ def optimize() -> None:
     except ValueError as exc:
         r = {"ok": False, "error_detail": str(exc)}
     check("a wrong number of weights changes nothing", not r["ok"] and "3" in r["error_detail"] and written() == before, r)
-
-    r = server.set_requirements([server.Requirement(quantity="efl", target=t, tolerance=0.1, zooms=[z]) for z, t in enumerate(targets, 1)])
-    sheet = server.check_requirements()
-    check("the spec sheet has a focal length for each position", r["ok"] and [x["status"] for x in sheet["requirements"]] == ["pass"] * 3, sheet)
 
 
 # -- every sample lens ------------------------------------------------------------
@@ -399,6 +407,7 @@ def sweep(part: str) -> None:
             for a, b in zip(values, words):
                 compared += 1
                 b = {"YES": True, "NO": False}.get(b, b) if key[0] == "paraxial_image_solve" else b
+                a = a[1:] if isinstance(a, str) and re.fullmatch(r"S\d+", a) else a  # FOC S14, listed as 14
                 same = a == b if isinstance(a, (bool, str)) else math.isclose(float(a), float(b), rel_tol=2e-5, abs_tol=6e-6)
                 if not same and not (abs(float(a)) > 1e9 and b == "INFINITY"):
                     wrong.append((key, a, b))
@@ -426,7 +435,7 @@ def main() -> int:
             rest = sys.argv[sys.argv.index("--sweep") + 1:]
             sweep(rest[0] if rest else "1/1")
         else:
-            parts = {f.__name__: f for f in (build, kinds, refusals, optimize)}
+            parts = {f.__name__: f for f in (build, surfaces, system, refusals, optimize)}
             for name in sys.argv[1:] or parts:
                 print(f"\n-- {name}")
                 parts[name]()

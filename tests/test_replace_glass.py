@@ -108,7 +108,7 @@ def test_surfaces_that_follow_through_a_pickup_are_named(eng):
 
 
 def test_a_glass_that_differs_between_zoom_positions_must_change_at_each(eng):
-    eng.fake.ZoomCount = 2
+    eng.fake.ZoomCount, eng.fake.writes_lens = 2, True
     eng.fake.values.update({"(GLA S1 Z2)": "SF6", "(GLA CAT S1 Z2)": "SCHOTT"})  # stays, whatever is entered
     r = server.replace_glass("HF1_CDGM", surfaces=[1])
     assert not r["ok"] and "zoom position 2" in r["error_detail"] and glasses(eng) == START
