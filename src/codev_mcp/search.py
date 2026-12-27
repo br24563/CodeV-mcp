@@ -134,12 +134,16 @@ def zoom_note(constraints: list[dict], zooms: int) -> str | None:
             "another position needs a qualifier of its own, e.g. 'Z2'.")
 
 
-def seat_problem(r: dict, what: str) -> str:
+RELEASE = ("pass release_session: the session gives up its seat, and its lens comes back with the next call that needs it, once "
+           "this is over.")
+STOP = "save the session's lens with save_snapshot and free its seat with stop_session."
+
+
+def seat_problem(r: dict, what: str, advice: str = RELEASE) -> str:
     """Why a CODE V beside the session did not start, and what can be done."""
     why = "; ".join(dict.fromkeys([*r.get("errors", []), r.get("error_detail") or r.get("exception") or ""])).strip("; ")
     return (f"{what} runs in a CODE V of its own beside the session, with a second licence seat, and it could not be started: "
-            f"{why}. If only one seat is free, pass release_session: the session gives up its seat, and its lens comes back "
-            "with the next call that needs it, once this is over.")
+            f"{why}. If only one seat is free, {advice}")
 
 
 def start(engine: CodeVEngine, minutes: float, keep: int, release_session: bool, wait_s: float, **spec: Any) -> dict:
@@ -342,7 +346,7 @@ class _Search:
             if self.abandoned:
                 return
             if not started["ok"]:
-                self.save(state="not_collected", problem=seat_problem(started, "Opening the solutions"))
+                self.save(state="not_collected", problem=seat_problem(started, "Opening the solutions", STOP))
                 return
         known, table = {}, _table(listing)
         unreadable: list[dict] = []
@@ -552,7 +556,8 @@ def delete_snapshot(engine: CodeVEngine, label: str) -> dict:
     deleted = r.get("deleted", [])
     names = {m.group(1) for d in ([deleted] if isinstance(deleted, str) else deleted) if (m := _LABEL.fullmatch(d))}
     job = _jobs.get(id(engine))
-    for name in names if r["ok"] and label.endswith("*") else ():
+    left = {m.group(1) for s in snapshots.list_snapshots(engine).get("snapshots", []) if (m := _LABEL.fullmatch(s["label"]))}
+    for name in names - left if r["ok"] and label.endswith("*") else ():
         folder = _folder(engine) / name
         if job and job.name == name:
             if job.busy:

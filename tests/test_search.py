@@ -152,6 +152,7 @@ def test_solutions_wait_on_disk_while_codev_cannot_start(lab):
     r = search.result(engine, None, False, 10)
     assert r["ok"] is False and r["state"] == "not_collected" and r["solutions_found"] == 2
     assert "license server" in r["error_detail"] and "again" in r["error_detail"] and "searches" in r["folder"]
+    assert "stop_session" in r["error_detail"] and "release_session" not in r["error_detail"]  # which this tool does not take
     r = search.result(engine, None, False, 10)
     assert r["ok"] and len(r["solutions"]) == 2, r
 
@@ -243,6 +244,14 @@ def test_discarding_a_search_removes_its_snapshots_and_files(lab, tmp_path):
     assert not (tmp_path / "work" / "searches" / "search-1").exists()
     assert [s["label"] for s in snapshots.list_snapshots(engine)["snapshots"]] == ["mine"]
     assert run(engine)["search"] == "search-2"  # a label is never used for something else
+
+
+def test_a_search_keeps_its_files_while_any_of_its_snapshots_is_left(lab, tmp_path):
+    engine, _ = lab(finds=TWO)
+    run(engine)
+    r = search.delete_snapshot(engine, "search-1-01*")
+    assert r["deleted"] == ["search-1-01"] and "search_files_deleted" not in r
+    assert search.result(engine, None, False, 0)["ok"] and (tmp_path / "work" / "searches" / "search-1").is_dir()
 
 
 def test_there_is_no_search_yet(lab):
