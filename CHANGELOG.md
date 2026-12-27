@@ -6,6 +6,13 @@ described in the README's Support section.
 
 ## [Unreleased]
 
+### Fixed
+
+- `monte_carlo` with compensators also names the lens's solves that still act
+  in every trial, such as a paraxial image solve (PIM) when the compensator is
+  another value. `compensators_note` said so only without compensators. The
+  figures are unchanged.
+
 ## [0.5.0] - 2026-12-26
 
 ### Changed

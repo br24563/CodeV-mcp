@@ -369,6 +369,42 @@ def test_solves_that_could_not_be_read_are_not_called_absent(make_engine):
     assert "No compensation" not in note and "could not be read" in note
 
 
+def _compensated(make_engine, thc):
+    """The report of a run with a compensator, on a lens whose last thickness has this code in the listing."""
+    eng, factory = make_engine()
+    eng.start()
+    fake = _with_metric(factory)
+    fake.outputs["THC S1 0"] = "Command End:"
+    if thc:
+        fake.outputs["LIS"] = _lis().replace("PIM", f"{thc:>3}")
+        fake.stop = 2
+    rep = _start(eng, [{"surface": 1, "parameter": "thickness"}])
+    assert rep["ok"] and rep["compensators"], rep
+    return rep
+
+
+def test_an_image_solve_beside_compensators_is_named(make_engine):
+    # Only a solve on a compensator is replaced; PIM elsewhere still refocuses every trial.
+    note = _compensated(make_engine, "PIM")["compensators_note"]
+    assert "No compensat" not in note and "besides the compensators" in note
+    assert "PIM on S2 thickness" in note and "refocus" in note
+
+
+def test_another_solve_beside_compensators_is_named_without_claiming_a_refocus(make_engine):
+    note = _compensated(make_engine, "HMY")["compensators_note"]
+    assert "HMY on S2 thickness" in note and "refocus" not in note
+
+
+@pytest.mark.parametrize("code", ["100", "PIK"])
+def test_compensators_alone_need_no_note(make_engine, code):
+    assert "compensators_note" not in _compensated(make_engine, code)
+
+
+def test_solves_beside_compensators_that_could_not_be_read_are_not_called_absent(make_engine):
+    note = _compensated(make_engine, None)["compensators_note"]  # the fake's own listing has no surface table
+    assert "No compensat" not in note and "could not be read" in note
+
+
 def test_the_metric_macro_takes_the_runs_own_settings():
     assert montecarlo.metric_call("mtf", 30, "rad", None) == ("tolmtf", " 30 0 64")
     assert montecarlo.metric_call("strehl", None, "tan", None) == ("tolstrehl", "")
