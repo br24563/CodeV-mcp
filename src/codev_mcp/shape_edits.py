@@ -14,9 +14,10 @@ from __future__ import annotations
 import math
 from typing import Any, Callable
 
-from codev_mcp import edits, shapes, snapshots, terms
+from codev_mcp import edits, shapes, snapshots, terms, zooms
 from codev_mcp.engine import CodeVEngine, Ops
 from codev_mcp.shapes import Surface
+from codev_mcp.zooms import Key
 
 UNITS = {"M": "mm", "C": "cm", "I": "in"}
 LETTERS = "CODE V's A is r^4, B r^6, C r^8, D r^10, E r^12, F r^14, G r^16, H r^18 and J r^20"
@@ -48,8 +49,8 @@ def _finite(given: dict[str, float]) -> None:
 def _editable(now: Surface, given: dict[str, float]) -> None:
     for name in given:
         if now.zoomed(name):
-            raise _Refused(f"{name} of surface {now.number} is zoomed ({_shown(now.value(name))}), and this would set it at "
-                           "every zoom position. Change one position with run_command, e.g. ZOO for all of them.")
+            key = Key(name, "surface", now.number)
+            raise _Refused(str(zooms.refusal({key: now.value(name)}, [key])))
         if line := now.pickup(name):
             raise _Refused(f"{name} of surface {now.number} follows a pickup ({line}), so CODE V would ignore a new value. "
                            "Change the value it follows, or delete the pickup first (DEL PIK, with run_command).")
@@ -190,7 +191,8 @@ def _plan_asphere(ops: Ops, now: Surface, shape: str | None, given: dict[str, fl
                            "would drop or fit. Pass discard to give them up.")
         if zoomed := next((name for name in kept if now.zoomed(name)), None):
             raise _Refused(f"{zoomed} of surface {s} is zoomed ({_shown(now.value(zoomed))}), and CODE V would keep only the "
-                           "value of zoom position 1 when it changes to this type.")
+                           "value of zoom position 1 when it changes to this type. Make it the same everywhere first, "
+                           "with set_zoom.")
     else:
         kept = list(names)
     _editable(now, {name: v for name, v in given.items() if name in kept})

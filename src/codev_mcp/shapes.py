@@ -55,14 +55,17 @@ class Surface:
         return [n for n in names if any(self.value(n)) or self.zoomed(n) or self.pickup(n) or terms.place(self.kind, n) in self.codes]
 
 
-def read(ops: Ops, folder: str) -> list[Surface]:
-    """Every surface of the lens. Raises CodeVError when the lens cannot be written or read."""
+def read(ops: Ops, folder: str, text: str | None = None) -> list[Surface]:
+    """Every surface of the lens. Raises CodeVError when the lens cannot be written or read.
+
+    ``text`` is the lens as ``variables.write`` gives it, if the caller has it.
+    """
     count = int(ops.cv.SurfaceCount)
     out = []
     for s in range(count):
         name = "SO" if s == 0 else "SI" if s == count - 1 else f"S{s}"
         out.append(Surface(s, " ".join(str(ops.eva(f"(TYP SUR {name})")).split())))
-    for current, words, zoomed in variables.statements(variables.write(ops, folder), count):
+    for current, words, zoomed in variables.statements(variables.write(ops, folder) if text is None else text, count):
         item = words[0]
         if item == "PIK":
             _pickup(out, words)
