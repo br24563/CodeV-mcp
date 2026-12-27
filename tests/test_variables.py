@@ -88,7 +88,7 @@ def test_variables_that_differ_by_zoom_position(eng):
 def test_a_variable_of_the_object_surface(eng):
     eng.fake.sequence = _seq(after="ZOO   2\nZOO ADC S0 0 100\nGO")
     found = [e for e in server.list_variables()["variables"] if e.get("surface") == 0]
-    assert found == [{"surface": 0, "parameter": "ADE", "code": "ADC SO", "zooms": [1]}]
+    assert found == [{"surface": 0, "parameter": "ADE", "code": "ADC SO", "name": "tilt_alpha", "zooms": [1]}]
     assert variables.value_items(found[0]) == {"S0 ADE Z1": "(ADE SO Z1)"}
 
 

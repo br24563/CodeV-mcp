@@ -5,7 +5,8 @@
 codev-mcp lets Claude work in CODE V, the optical design program, through your
 own licensed install. Claude can:
 
-- open and edit lenses, with every change read back;
+- open and edit lenses, aspheres and tilted surfaces included, with every
+  change read back;
 - run analyses: spot size, wavefront, MTF, distortion and field curves;
 - optimize with typed constraints;
 - keep a lens's requirements and check any version of it against them;
@@ -241,6 +242,23 @@ against this:
 - Object-space settings on an object at infinity (object heights, object NA)
   are accepted by CODE V but meaningless, so they are refused.
 
+**Aspheres, decenters and tilts.** `set_asphere` and `set_decenter` change one
+surface, all or nothing: if any part fails, the lens is put back.
+
+- Coefficients are named by their power of the radial height: `r^4`, `r^6` and
+  so on, in lens units. Forbes coefficients are `Q0`, `Q1` and so on, with their
+  normalization radius. CODE V's letters are not used, because its odd asphere
+  numbers them differently.
+- Spheres, conics, even and odd polynomial aspheres, and Forbes Qbfs and Qcon
+  can be edited. Other surface types, such as toroids and free forms, are shown
+  but not changed.
+- A change of type that would lose coefficients is refused unless `discard` is
+  true. Solves and pickups must survive every change.
+- Zoomed and picked-up values are shown but not changed: a plain CODE V command
+  would overwrite every zoom position, or be ignored.
+- The result gives the sag at the edge of the clear aperture, and where the next
+  surface went, so that a wrong sign or power shows up at once.
+
 **Snapshots.** Snapshots are `.len` files with a fingerprint of each lens:
 title, EFL, stop, counts, and every surface's radius, thickness and glass. A
 restore counts as successful only if the restored lens matches its
@@ -339,12 +357,14 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `evaluate` | Evaluate a database item or expression, e.g. `(EFL)` |
 | `open_lens` / `save_lens` | Restore or save a lens |
 | `get_system_summary` | Title, EFL, f-number, wavelengths, fields |
-| `get_surface_table` | Radius, thickness, glass, semi-diameter per surface |
+| `get_surface_table` | Radius, thickness, glass, semi-diameter per surface; and, where there is one, its asphere (type, conic, coefficients) and its decenter and tilt |
 | `get_system_data` | Fields (type, values, weights, vignetting), wavelengths and reference, and the aperture with which of EPD/FNO/NA/NAO is fixed |
 | `set_fields` / `set_wavelengths` / `set_aperture` | Change them, confirmed by read-back; vignetting is recomputed when fields change |
 | `set_surface` | Change radius, thickness, glass or clear aperture, confirmed by read-back |
+| `set_asphere` | Make a surface a conic, an even or odd asphere, a Forbes Qbfs or Qcon, or a sphere again; set its conic and coefficients. Confirmed by read-back, with the sag |
+| `set_decenter` | Decenter and tilt a surface, and choose what follows it: basic, decenter-and-return, bend (fold mirror), reverse, return. Confirmed by read-back, with the next surface's position |
 | `replace_glass` | Change one glass for another on several surfaces in one call, by surface numbers or wherever the old glass is; confirmed by read-back, all or nothing |
-| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses and glasses; list every variable (aspheric, grating, tilt and per-zoom ones too), couplings and solves |
+| `set_variables` / `list_variables` | Vary or freeze radii, thicknesses, glasses, conics, aspheric coefficients, decenters and tilts, all or nothing; list every variable (grating and per-zoom ones too), couplings and solves |
 | `insert_surface` / `delete_surface` / `set_stop` | Change the surface sequence and the stop |
 | `get_rms_spot` | RMS spot diameter per field |
 | `get_wavefront_error` | RMS wavefront error per field, nominal or best focus, with Strehl from the PSF and (where valid) the Maréchal estimate |

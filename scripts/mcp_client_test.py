@@ -116,6 +116,20 @@ async def main() -> int:
             lv = await call("list_variables")
             ok &= {"surface": 1, "parameter": "radius"} in lv["variables"]
 
+            # An asphere and a tilt there and back, and what a sphere cannot vary.
+            sa = await call("set_asphere", surface=1, conic=-0.5, coefficients={"r^4": 1.25e-7})
+            ok &= sa["ok"] and sa["after"]["coefficients"] == {"r^4": 1.25e-7}
+            sv = await call("set_variables", changes=[{"surface": 1, "parameter": "r^4", "vary": True}])
+            ok &= sv["ok"] and sv["results"][0]["now"] == "variable"
+            ok &= (await call("set_variables", changes=[{"surface": 2, "parameter": "conic", "vary": True}]))["ok"] is False
+            ok &= (await call("set_asphere", surface=1, shape="sphere"))["ok"] is False
+            ok &= (await call("set_asphere", surface=1, shape="sphere", discard=True))["ok"]
+            sd = await call("set_decenter", surface=3, kind="decenter_and_return", tilt_alpha=0.1)
+            ok &= sd["ok"] and sd["after"]["tilt_alpha"] == 0.1
+            table = (await call("get_surface_table"))["surfaces"]
+            ok &= [r["surface"] for r in table if "shape" in r or "decenter" in r] == [3]
+            ok &= (await call("set_decenter", surface=3, kind="none"))["ok"]
+
             ok &= (await call("run_command", command="thi s2 5.5"))["ok"]
             ok &= (await call("evaluate", expression="(THI S2)")).get("value") == 5.5
             # A bad database item must come back as a failure, not a stale value.

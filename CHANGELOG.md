@@ -30,9 +30,28 @@ described in the README's Support section.
 - `replace_glass` changes one glass for another on several surfaces in one call,
   by surface numbers or wherever the old glass is. If any surface does not take
   it, the lens is left as it was (#36).
+- **Aspheres and conics.** `set_asphere` sets a surface's conic and aspheric
+  coefficients, or turns a sphere into an asphere and back: conics, even and odd
+  polynomials, and Forbes Qbfs and Qcon. Coefficients are named by their power
+  (`r^4`), and the result gives the sag. Nothing is dropped without `discard`.
+- **Decenters and tilts.** `set_decenter` sets them with their kind (basic,
+  decenter-and-return, bend, reverse, return), and reports where the next
+  surface went.
+- `get_surface_table` gives the `shape` and `decenter` of the surfaces that have
+  one, zoomed values and pickups included.
+- `set_variables` and `optimize` take conics, aspheric coefficients, decenters
+  and tilts as variables, and their results and `list_variables` give each its
+  `name`.
 - `search_glass` and `lookup_glass` give an `availability_tier` (preferred,
   standard, inquiry, discontinued or unknown) that compares across catalogs, and
   `search_glass` can rank by it with `rank_by` (#33).
+
+### Changed
+
+- `set_variables` is all or nothing: if one change does not stick, the lens is
+  put back as it was. It kept the changes before the failed one.
+- `check_manufacturability` measures the edges of elements with odd, Qbfs and
+  Qcon aspheres. It listed them as not judged.
 
 ### Fixed
 

@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
-from codev_mcp import snapshots
+from codev_mcp import snapshots, terms
 from codev_mcp.engine import CodeVError, Ops
 
 FROZEN = 100
@@ -47,7 +47,7 @@ _SURFACE = re.compile(r"(SO|SI|S|N)\s")  # N: in a non-sequential range
 _INTEGER = re.compile(r"[+-]?\d{1,3}")
 
 
-def _write(ops: Ops, folder: str) -> str:
+def write(ops: Ops, folder: str) -> str:
     """The lens as commands, by way of a file in CODE V's starting directory, where it can write."""
     Path(folder).mkdir(parents=True, exist_ok=True)
     path = snapshots.work_copy(Path(folder), "variables").with_suffix(".seq")
@@ -60,12 +60,10 @@ def _write(ops: Ops, folder: str) -> str:
         path.unlink(missing_ok=True)
 
 
-def _control_codes(text: str, surfaces: int) -> dict[tuple, tuple[list[int], bool]]:
-    """(code, target, coefficient) -> its values, and whether they are one per zoom position.
-
-    The target is a surface (``S3``) or a field (``F1``).
+def statements(text: str, surfaces: int) -> Iterator[tuple[str, list[str], bool]]:
+    """Each statement of a written lens: the surface it stands under (``S3``, or ``""``), its words, and whether it
+    gives one value per zoom position. Raises CodeVError when the text does not have the lens's surfaces.
     """
-    found: dict[tuple, tuple[list[int], bool]] = {}
     count = 0
     for line in text.replace("&\n", " ").splitlines():
         if starts := _SURFACE.match(line):  # surfaces in order; what belongs to one is indented under it
@@ -75,39 +73,66 @@ def _control_codes(text: str, surfaces: int) -> dict[tuple, tuple[list[int], boo
             words = statement.split()
             if zoomed := words[:1] == ["ZOO"]:
                 words = words[1:]
-            if not words or words[0] not in _PARAMETERS and words[0] not in ITEMS:
-                continue
-            end = len(words)
-            while end > 1 and _INTEGER.fullmatch(words[end - 1]):
-                end -= 1
-            values = [int(v) for v in words[end:]]
-            if not values:
-                continue
-            code, qualifiers = words[0], words[1:end]
-            named = next((q for q in qualifiers if re.fullmatch(r"[SF]\d+|SO|SI", q)), "")
-            target = {"SO": "S0", "SI": f"S{surfaces - 1}"}.get(named, named)
-            coefficient = " ".join(q for q in qualifiers if q != named)
-            if code == "CCM" and not target:  # one per field
-                found.update({(code, f"F{k}", coefficient): ([v], False) for k, v in enumerate(values, start=1)})
-            else:
-                found[(code, target or current, coefficient)] = (values, zoomed)
+            if words:
+                yield current, words, zoomed
     if count != surfaces:
         raise CodeVError(f"The lens written as commands has {count} surfaces, not {surfaces}.")
+
+
+def target_of(word: str, surfaces: int) -> str:
+    return {"SO": "S0", "SI": f"S{surfaces - 1}"}.get(word, word)
+
+
+def _control_codes(text: str, surfaces: int) -> dict[tuple, tuple[list[int], bool]]:
+    """(code, target, coefficient) -> its values, and whether they are one per zoom position.
+
+    The target is a surface (``S3``) or a field (``F1``).
+    """
+    found: dict[tuple, tuple[list[int], bool]] = {}
+    kinds: dict[str, str] = {}  # of the special surfaces
+    for current, words, zoomed in statements(text, surfaces):
+        if words[0] == "SPS":
+            kinds[current] = " ".join(words[:2])
+        if words[0] not in _PARAMETERS and words[0] not in ITEMS:
+            continue
+        end = len(words)
+        while end > 1 and _INTEGER.fullmatch(words[end - 1]):
+            end -= 1
+        values = [int(v) for v in words[end:]]
+        if not values:
+            continue
+        code, qualifiers = words[0], words[1:end]
+        named = next((q for q in qualifiers if re.fullmatch(r"[SF]\d+|SO|SI", q)), "")
+        target = target_of(named, surfaces)
+        coefficient = " ".join(q for q in qualifiers if q != named)
+        if code == "SCC" and zoomed:  # by number here, though by name under the surface
+            coefficient = next((name for name in ("K", "NRADIUS") if (code, target, name) in found
+                                and terms.number(kinds.get(target, ""), name) == coefficient), coefficient)
+        if code == "CCM" and not target:  # one per field
+            found.update({(code, f"F{k}", coefficient): ([v], False) for k, v in enumerate(values, start=1)})
+        else:
+            found[(code, target or current, coefficient)] = (values, zoomed)
     return found
+
+
+def _qualifier(target: str) -> str:
+    return "SO" if target == "S0" else target
 
 
 def read(ops: Ops, folder: str) -> dict[str, list[dict]]:
     """The lens's variables and coupled values.
 
     Each entry has ``surface`` (or ``field``) and ``parameter``: radius,
-    thickness, glass, or CODE V's name with ``code``, its control code.
+    thickness, glass, or CODE V's name with ``code``, its control code, and
+    ``name``, what it is called in ``set_variables`` if that covers it.
     ``zooms`` is given for a value that is zoomed, whose code can differ by
     position. Raises CodeVError when the lens cannot be written or read.
     """
     out: dict[str, list[dict]] = {"variables": [], "coupled": []}
-    found = _control_codes(_write(ops, folder), int(ops.cv.SurfaceCount))
+    found = _control_codes(write(ops, folder), int(ops.cv.SurfaceCount))
     # By surface, radius to glass first; what belongs to no surface comes last.
     order = sorted(found, key=lambda k: (k[1][:1] != "S", int(k[1][1:] or 0), k[0] not in _PARAMETERS))
+    kinds: dict[str, str] = {}
     for key in order:
         code, target, coefficient = key
         values, zoomed = found[key]
@@ -116,7 +141,12 @@ def read(ops: Ops, folder: str) -> dict[str, list[dict]]:
             entry["parameter"] = _PARAMETERS[code]
         else:
             entry["parameter"] = f"{ITEMS[code]} {coefficient}".strip()
-            entry["code"] = " ".join(w for w in (code, "SO" if target == "S0" else target, coefficient) if w)
+            if target[:1] == "S" and target not in kinds:
+                kinds[target] = str(ops.soft(lambda: ops.eva(f"(TYP SUR {_qualifier(target)})"))[0] or "")
+            number = terms.number(kinds.get(target, ""), coefficient)
+            entry["code"] = " ".join(w for w in (code, _qualifier(target), number) if w)
+            if name := terms.name_of(kinds.get(target, ""), ITEMS[code], number):
+                entry["name"] = name
         for value in dict.fromkeys(values):
             if value == FROZEN:
                 continue
@@ -134,7 +164,9 @@ def value_items(entry: dict) -> dict[str, str]:
     """Label -> database item of a variable's value: one, or one per zoom position it varies at."""
     target = f"S{entry['surface']}" if "surface" in entry else f"F{entry['field']}" if "field" in entry else ""
     item, _, coefficient = entry["parameter"].partition(" ")
-    words = [_PARAMETER_ITEMS.get(item, item), "SO" if target == "S0" else target, coefficient]
+    if item == "SCO":
+        coefficient = entry["code"].split()[-1]  # CODE V writes some by name (K, NRADIUS) but reads them by number only
+    words = [_PARAMETER_ITEMS.get(item, item), _qualifier(target), coefficient]
     label = f"{target} {entry['parameter']}".strip()
     zooms = entry.get("zooms")
     if zooms is None:

@@ -12,10 +12,9 @@ from __future__ import annotations
 
 import math
 import re
-from pathlib import Path
 from typing import Any
 
-from codev_mcp import snapshots, variables
+from codev_mcp import shapes, snapshots, terms, variables
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 from codev_mcp.inputs import glass_error
 from codev_mcp.variables import PARAMETER_CODES
@@ -293,9 +292,7 @@ def replace_glass(engine: CodeVEngine, new: str, surfaces: list[int] | None, old
         return {"ok": False, "error_detail": problem}
     if new.strip().upper() in ("", "AIR"):
         return {"ok": False, "error_detail": "AIR would remove the elements. Use set_surface for that, one at a time."}
-    folder = Path(engine.start_dir) / "snapshots"
-    folder.mkdir(parents=True, exist_ok=True)
-    copy = snapshots.work_copy(folder, "before-glass-change")
+    copy = snapshots.attempt_copy(engine, "before-glass-change")
 
     def glasses(ops: Ops) -> list[str]:
         return [glass_name(ops, _name(ops, s)) if s else "" for s in range(_last(ops))]
@@ -320,65 +317,87 @@ def replace_glass(engine: CodeVEngine, new: str, surfaces: list[int] | None, old
         if all(_glass_matches(new, before[s]) for s in wanted):
             return {"ok": False, "error_detail": f"Nothing to change: surfaces {wanted} already have {before[wanted[0]]}."}
 
-        own, first_order = snapshots.fingerprint(ops), about()
-        r = ops.cmd(f'sav "{copy}"')
-        if r["errors"] or not copy.is_file():
-            return {"ok": False, "error_detail": "Could not save a copy of the lens to go back to, so nothing was changed."}
-        failed: dict[str, Any] = {}
-        try:
+        first_order = about()
+
+        def change() -> dict:
             for s in wanted:
                 r = ops.cmd(f"GLA S{s} {new.strip()}")
                 for z in range(1, int(ops.cv.ZoomCount) + 1):
                     got = glass_name(ops, f"S{s} Z{z}" if ops.cv.ZoomCount > 1 else f"S{s}")
                     if r["errors"] or not _glass_matches(new, got):
                         at = f" at zoom position {z}" if ops.cv.ZoomCount > 1 else ""
-                        failed = {"failed_surface": s, "codev_errors": r["errors"], "error_detail":
-                                  f"Surface {s} reads back as {got!r}{at}, not {new.strip()!r}. Check the name with "
-                                  "lookup_glass."}
-                        break
-                if failed:
-                    break
+                        return {"ok": False, "failed_surface": s, "codev_errors": r["errors"], "error_detail":
+                                f"Surface {s} reads back as {got!r}{at}, not {new.strip()!r}. Check the name with "
+                                "lookup_glass."}
             after = glasses(ops)
             # An earlier surface can be undone by a later one (a pickup between them).
-            if not failed and (undone := [s for s in wanted if not _glass_matches(new, after[s])]):
-                failed = {"failed_surface": undone[0], "error_detail": f"Surface {undone[0]} ended as {after[undone[0]]!r}."}
-        except Exception as exc:
-            failed = {"error_detail": f"{type(exc).__name__}: {exc}."}
-        if failed:
-            try:
-                problem = snapshots.put_back(ops, copy, own)
-            except Exception as exc:
-                problem = {"differences": [f"{type(exc).__name__}: {exc}"]}
-            if problem:
-                return {"ok": False, **failed, **problem, "copy": str(copy), "error_detail": failed["error_detail"]
-                        + f" The lens could not be put back. A copy from before is in {copy}: open it with open_lens."}
-            copy.unlink(missing_ok=True)
-            return {"ok": False, **failed, "error_detail": failed["error_detail"] + " The lens is as it was before the call."}
-        copy.unlink(missing_ok=True)
-        out: dict[str, Any] = {
-            "replaced": [{"surface": s, "from": before[s], "to": after[s]} for s in wanted],
-            "first_order": {"before": first_order, "after": about()}}
-        if also := [{"surface": s, "from": before[s], "to": after[s]} for s in range(1, len(before))
-                    if s not in wanted and before[s] != after[s]]:
-            out["also_changed"] = also
-        return out
+            if undone := [s for s in wanted if not _glass_matches(new, after[s])]:
+                return {"ok": False, "failed_surface": undone[0],
+                        "error_detail": f"Surface {undone[0]} ended as {after[undone[0]]!r}."}
+            out: dict[str, Any] = {
+                "replaced": [{"surface": s, "from": before[s], "to": after[s]} for s in wanted],
+                "first_order": {"before": first_order, "after": about()}}
+            if also := [{"surface": s, "from": before[s], "to": after[s]} for s in range(1, len(before))
+                        if s not in wanted and before[s] != after[s]]:
+                out["also_changed"] = also
+            return out
 
-    r = engine.with_ops(fn)
-    if not r["ok"] and copy.is_file():
-        r.setdefault("copy", str(copy))  # also when CODE V hung or stopped, and the lens went with it
-    return r
+        return snapshots.attempt(ops, copy, change)
+
+    return snapshots.name_copy(engine.with_ops(fn), copy)
+
+
+_CODE_OF = {item: code for code, item in variables.ITEMS.items()}
+
+
+def _shape_variable(surface: shapes.Surface, parameter: str) -> tuple[str, terms.Place] | str:
+    """The name of a conic, coefficient or decenter value and its place, or why it cannot be varied."""
+    s, name = surface.number, terms.normal(parameter)
+    item, _, coefficient = parameter.strip().partition(" ")
+    if item in _CODE_OF:  # CODE V's own name, as list_variables gives it
+        name = terms.name_of(surface.kind, item, terms.number(surface.kind, coefficient)) or name
+    elif not (name in terms.DECENTERS or any(name in terms.places(kind) for kind in terms.NAMES)):
+        return (f"{parameter!r} is no parameter: use radius, thickness, glass, conic, a coefficient by its power (r^4) or "
+                f"order (Q0), or one of {', '.join(terms.DECENTERS)}.")
+    where = terms.place(surface.kind, name)
+    if where is None:
+        what = terms.NAMES.get(surface.kind, surface.kind)
+        return (f"Surface {s} has no {parameter}: its type is {what}"
+                + (f", which holds {terms.RANGES[surface.kind]}. Change its type with set_asphere first (a value of 0 is "
+                   "enough)." if surface.kind in terms.RANGES else ". Use run_command for the values of this type."))
+    if name in terms.DECENTERS and surface.decenter in ("ARR", "EAR"):
+        return f"Surface {s} starts or ends a lens array, where CODE V ignores decenters and tilts."
+    if name in terms.DECENTERS and surface.decenter in ("", "RET"):
+        return (f"Surface {s} " + (f"returns to surface {surface.return_to}, and varying {name} would silently end the return."
+                                   if surface.decenter else f"has no decenter, and varying {name} would give it one that also "
+                                   "moves every surface after it.") + " Use set_decenter first, which sets the kind.")
+    if line := surface.pickup(name):
+        return (f"{name} of surface {s} follows a pickup ({line}), which CODE V would delete. Vary the value it follows, or "
+                "delete the pickup first (DEL PIK, with run_command).")
+    return name, where
 
 
 def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool = False) -> dict:
+    copy = snapshots.attempt_copy(engine, "before-variables")
+
     def fn(ops: Ops) -> dict:
         if not changes:
             return {"ok": False, "error_detail": "Give at least one change."}
-        commands = []
+        lens = (shapes.read(ops, engine.start_dir)
+                if any(ch["parameter"] not in PARAMETER_CODES for ch in changes) else [])
+        commands, places = [], {}
         for ch in changes:
             s, param, vary = int(ch["surface"]), ch["parameter"], bool(ch["vary"])
-            if param not in PARAMETER_CODES:
-                raise ValueError(f"parameter must be one of {sorted(PARAMETER_CODES)}, not {param!r}.")
-            commands.append((s, param, vary, f"{PARAMETER_CODES[param]} {_name(ops, s)} {0 if vary else 100}"))
+            n, word = _name(ops, s), 0 if vary else 100
+            if param in PARAMETER_CODES:
+                commands.append((s, param, vary, f"{PARAMETER_CODES[param]} {n} {word}"))
+                continue
+            found = _shape_variable(lens[s], param)
+            if isinstance(found, str):
+                return {"ok": False, "error_detail": found + " Nothing was changed."}
+            param, (item, coefficient) = found
+            places[(s, param)] = (item, coefficient)
+            commands.append((s, param, vary, " ".join(filter(None, (_CODE_OF[item], n, coefficient, str(word))))))
 
         # Varying a solved value makes CODE V delete the solve with only a
         # warning (e.g. THC on the PIM thickness drops the image solve), so
@@ -390,7 +409,6 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
                 solve = _solve(ops, kind, s)
                 if solve:
                     conflicts.append({"surface": s, "parameter": param, "solve": solve, "kind": kind})
-        notes: list[str] = []
         if conflicts and not release_solves:
             return {
                 "ok": False,
@@ -398,6 +416,10 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
                 "the solve. Nothing was changed. Pass release_solves to remove the solves and proceed.",
                 "solve_conflicts": [{k: c[k] for k in ("surface", "parameter", "solve")} for c in conflicts],
             }
+        return snapshots.attempt(ops, copy, lambda: apply(ops, commands, places, conflicts))
+
+    def apply(ops: Ops, commands: list[tuple], places: dict[tuple, terms.Place], conflicts: list[dict]) -> dict:
+        notes: list[str] = []
         for c in conflicts:
             r = _release(ops, c["kind"], c["surface"], c["solve"])
             if r["errors"]:
@@ -416,12 +438,17 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
                     "(shown as its glass code). Pick a real glass afterwards with set_surface."
                 )
 
-        # Read every code back from the listing, after all changes.
-        codes = {row["surface"]: row for row in control_codes(ops)}
+        # Read every code back after all changes: from the listing, or from the
+        # written lens for what the listing's table does not have.
+        codes = {row["surface"]: row for row in control_codes(ops)} if len(places) < len(commands) else {}
+        lens = shapes.read(ops, engine.start_dir) if places else []
         for res in results:
-            code = PARAMETER_CODES[res["parameter"]]
-            got = codes.get(res["surface"], {}).get(code)
-            res["now"] = _describe_code(got)
+            s, param = res["surface"], res["parameter"]
+            if (s, param) in places:
+                found = lens[s].codes.get(places[(s, param)], [variables.FROZEN])
+                res["now"] = ", ".join(dict.fromkeys(_describe_code(str(code)) for code in found))
+            else:
+                res["now"] = _describe_code(codes.get(s, {}).get(PARAMETER_CODES[param]))
             want = "variable" if res["requested"] == "vary" else "frozen"
             if res["codev_errors"] or res["now"] != want:
                 res["error"] = f"Reads back as {res['now']}, not {want}."
@@ -432,15 +459,16 @@ def set_variables(engine: CodeVEngine, changes: list[dict], release_solves: bool
         if failed:
             out["ok"] = False
             out["failed_rows"] = failed
+            out["error_detail"] = f"{failed} of {len(results)} changes did not take; see error in results."
         return out
 
-    return engine.with_ops(fn)
+    return snapshots.name_copy(engine.with_ops(fn), copy)
 
 
 ZOOM_NOTE = " zooms gives the zoom positions at which a zoomed value varies; it varies on its own at each."
-OTHER_NOTE = (" Parameters other than radius, thickness and glass have CODE V's names (A is the 4th-order aspheric "
-              "coefficient); set_variables does not cover them, so freeze one with run_command, e.g. AC S1 100 for "
-              "the code AC S1.")
+OTHER_NOTE = (" Parameters other than radius, thickness and glass have CODE V's names. name says what one is, and is what "
+              "set_variables takes: r^4 is the coefficient of the 4th power of the radial height, CODE V's A. One without "
+              "a name can be frozen with run_command, e.g. HCC S1 C2 100 for the code HCC S1 C2.")
 COUPLED_NOTE = " Coupled entries with the same group vary together; a negative group varies with opposite sign."
 UNREAD_NOTE = ("Only radii, thicknesses and glasses could be read, a zoomed one at zoom position 1. Aspheric, "
                "grating, decenter, per-zoom and other values may be variable too; run_command LIS shows most of "

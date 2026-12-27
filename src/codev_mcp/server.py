@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
 from codev_mcp import (analyses, build_data, compliance, doctor, edits, inputs, logs, manufacturability, montecarlo, orphans, plots, reference,
-                       requirements as spec_sheets, settings, snapshots, support, sysdata, toldata)
+                       requirements as spec_sheets, settings, shape_edits, shapes, snapshots, support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine, collect_notices
@@ -51,6 +51,9 @@ Read and change fields, wavelengths and the aperture with `get_system_data`, `se
 To change the lens prefer `set_surface`, `replace_glass` (one glass on several
 surfaces), `set_variables`, `insert_surface`, `delete_surface` and `set_stop`, which confirm each change by reading it back,
 over raw commands. `list_variables` shows what optimization would vary.
+Aspheres, conics, decenters and tilts: `get_surface_table` shows them, `set_asphere` and
+`set_decenter` change them, and `set_variables` and `optimize` can vary them. Coefficients
+are named by power of radial height (`r^4`), never by CODE V's letters.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
 
 When the user says what a lens must do (focal length, MTF, distortion, length),
@@ -387,6 +390,15 @@ def get_surface_table() -> dict[str, Any]:
     Semi-diameters come from a ray trace: where it fails (a ray missing a
     surface, total internal reflection) that value is null and
     `semi_diameter_unavailable` says why; the rest of the table is unaffected.
+
+    Only a surface that is not a plain sphere has `shape`: its type, conic
+    constant and the coefficients that are not zero, by power of the radial
+    height (r^4 is CODE V's A, r^6 its B; Q0, Q1 for Q polynomials, which use
+    `normalization_radius`). A `type` of other lists CODE V's own names. Only a
+    decentered or tilted one has `decenter`: its kind (see `set_decenter`),
+    decenters, tilts in degrees, pivot offsets. A zoomed value is given at zoom
+    position 1, and at all of them in `zoomed`; `pickups` lists what follows
+    another surface.
     """
     counts = engine.counts()
     if not counts["ok"]:
@@ -408,7 +420,9 @@ def get_surface_table() -> dict[str, Any]:
             sds[s] = value if not errors else None
             if errors:
                 problems[s] = errors[0].split(": ", 1)[-1]
-        return {"glasses": glasses, "sds": sds, "problems": problems}
+        lens, errors, _ = ops.soft(lambda: shapes.read(ops, engine.start_dir))
+        return {"glasses": glasses, "sds": sds, "problems": problems, "unread": "; ".join(errors),
+                "about": [shapes.about(surface) for surface in lens or []] or [{}] * n}
 
     sd = engine.with_ops(glasses_and_semi_diameters)
     if "glasses" not in sd:
@@ -423,9 +437,13 @@ def get_surface_table() -> dict[str, Any]:
                 "thickness": values.get(f"{s}.thickness"),
                 "glass": sd["glasses"][s],
                 "semi_diameter": sd["sds"][s],
+                **sd["about"][s],
             }
         )
     result["surfaces"] = rows
+    if sd["unread"]:
+        result["shapes_unread"] = ("Whether any surface is aspheric, decentered or tilted could not be read, so the rows do not "
+                                   f"say: {sd['unread']}")
     if sd.get("problems"):
         result["semi_diameter_unavailable"] = {str(k): v for k, v in sd["problems"].items()}
     return result
@@ -498,7 +516,9 @@ def set_aperture(kind: Literal["epd", "fno", "na", "nao"], value: float) -> dict
 
 class VariableChange(BaseModel):
     surface: int = Field(description="Surface number (0 is the object).")
-    parameter: Literal["radius", "thickness", "glass"]
+    parameter: str = Field(description=(
+        "radius, thickness, glass, conic, an aspheric coefficient by its power of the radial height (r^4) or its order "
+        "(Q0), decenter_x/y/z, tilt_alpha/beta/gamma or offset_x/y/z."))
     vary: bool = Field(description="True to make it an optimization variable, false to freeze it.")
 
 
@@ -524,6 +544,82 @@ def set_surface(
 
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_asphere(
+    surface: int,
+    conic: float | None = None,
+    coefficients: dict[str, float] | None = None,
+    shape: Literal["sphere", "conic", "even_asphere", "odd_asphere", "qbfs", "qcon"] | None = None,
+    normalization_radius: float | None = None,
+    discard: bool = False,
+) -> dict[str, Any]:
+    """Set a surface's conic constant and aspheric coefficients, or its type. All or nothing, confirmed by read-back.
+
+    Name each coefficient by its power of the radial height r, never by
+    letter: {"r^4": 1.2e-6, "r^6": -3e-9}. The sag is c r^2 / (1 + sqrt(1 -
+    (1+K) c^2 r^2)) + the sum of coefficient times power, in lens units, so an
+    r^4 coefficient given in mm changes by 1000 in cm. K is `conic`: 0 sphere,
+    -1 parabola, below -1 hyperbola. Values not given stay as they are.
+
+    Without `shape`, a sphere becomes a conic or an even_asphere (r^4 to r^20,
+    even powers) as the values need. odd_asphere has r^1 to r^30 (r^2 also
+    changes the focal length). qbfs and qcon take Forbes coefficients Q0, Q1,
+    ... in lens units, with `normalization_radius`; qbfs has no conic. If the
+    new type cannot hold a value or variable the surface has, the call is
+    refused unless `discard` is true. So a sphere again is shape "sphere" with
+    `discard`.
+
+    Refused: zoomed and picked-up values, which CODE V would overwrite at every
+    zoom position or ignore. `sag` is at the clear semi-diameter, beside that of
+    the sphere of the same radius. `also_changed` lists surfaces that followed.
+    """
+    return shape_edits.set_asphere(engine, surface, shape, conic, coefficients, normalization_radius, discard)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def set_decenter(
+    surface: int,
+    kind: Literal["basic", "decenter_and_return", "bend", "reverse", "return", "none"] | None = None,
+    decenter_x: float | None = None,
+    decenter_y: float | None = None,
+    decenter_z: float | None = None,
+    tilt_alpha: float | None = None,
+    tilt_beta: float | None = None,
+    tilt_gamma: float | None = None,
+    offset_x: float | None = None,
+    offset_y: float | None = None,
+    offset_z: float | None = None,
+    return_to: int | None = None,
+    discard: bool = False,
+) -> dict[str, Any]:
+    """Decenter or tilt a surface, and say what that does to those after it. All or nothing, confirmed by read-back.
+
+    `kind`: basic also moves every surface after this one. decenter_and_return
+    moves this surface alone, as for a tilted element or a tolerance study.
+    bend is for a fold mirror: the axis after it is tilted twice, so it follows
+    the reflected ray (45 degrees folds it by 90); thicknesses after it are
+    then negative. reverse undoes, on a later surface, a basic decenter with the
+    same values. return puts this surface and those after it back in line with
+    surface `return_to`. none removes the decenter. Without `kind` it stays,
+    or is basic for a surface that has none (decenter_and_return for the object
+    and image, which can have no other).
+
+    Decenters are in lens units and come first, then the tilts, in degrees, in
+    the order alpha, beta, gamma. Positive alpha tilts the surface's +z axis
+    toward +y, positive beta toward -x, and positive gamma turns +x toward +y.
+    The offsets move the point it tilts about. Values not given stay.
+
+    Refused: zoomed and picked-up values, a bend on a surface that does not
+    reflect, and a return that would drop the surface's own tilts, unless
+    `discard` is true. `next_surface` is where the following surface stands
+    before and after, in the coordinates of surface 1.
+    """
+    return shape_edits.set_decenter(engine, surface, kind, {
+        "decenter_x": decenter_x, "decenter_y": decenter_y, "decenter_z": decenter_z, "tilt_alpha": tilt_alpha,
+        "tilt_beta": tilt_beta, "tilt_gamma": tilt_gamma, "offset_x": offset_x, "offset_y": offset_y, "offset_z": offset_z,
+    }, return_to, discard)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def replace_glass(new: str, old: str | None = None, surfaces: list[int] | None = None) -> dict[str, Any]:
     """Change one glass for another on several surfaces in one call, confirmed by read-back.
 
@@ -540,12 +636,17 @@ def replace_glass(new: str, old: str | None = None, surfaces: list[int] | None =
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def set_variables(changes: list[VariableChange], release_solves: bool = False) -> dict[str, Any]:
-    """Make radii, thicknesses or glasses variable for optimization, or freeze them.
+    """Make values variable for optimization, or freeze them: radii, thicknesses, glasses, conic constants,
+    aspheric coefficients, decenters and tilts.
 
-    Each change is confirmed from the lens listing. Varying a value held by a
+    Each change is confirmed by read-back, and if one does not take, the lens
+    is put back as it was. Varying a value held by a
     solve (e.g. the PIM image thickness) would delete the solve, so the whole
     request is refused unless `release_solves` is true. Making a glass
     variable replaces it with a fictitious glass model.
+
+    A coefficient or tilt has to be there first, if only as 0: `set_asphere`
+    and `set_decenter` add them. A zoomed value varies at every zoom position.
     """
     return edits.set_variables(engine, [c.model_dump() for c in changes], release_solves)
 
@@ -556,7 +657,9 @@ def list_variables() -> dict[str, Any]:
 
     Covers every kind of variable: radii, thicknesses and glasses, and by CODE V's
     names aspheric, grating, decenter and other coefficients, with the zoom
-    positions of a zoomed value. `note` says what holds for values not listed.
+    positions of a zoomed value. `name` says what such a value is (r^4, conic,
+    tilt_alpha), as `set_variables` takes it. `note` says what holds for values
+    not listed.
     """
     return edits.list_variables(engine)
 

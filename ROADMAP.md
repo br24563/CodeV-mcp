@@ -188,7 +188,7 @@ widen the range of lenses. In this order, one at a time:
   aperture, margins above the limits, diameter growth against a snapshot
   (#31); glass availability in tiers that compare across catalogues (#33);
   one glass swapped on several surfaces in one call (#36).
-- [ ] **Aspheres, conics, decenters and tilts**: typed edits with read-back,
+- [x] **Aspheres, conics, decenters and tilts**: typed edits with read-back,
   and as variables in `set_variables` and `optimize`.
 - [ ] **MTF through focus and in object space** (#16), and reversing a system
   with its aperture kept (#17).

@@ -26,7 +26,7 @@ from codev_mcp.edits import glass_name
 from codev_mcp.engine import Ops
 
 UNITS_MM = {"M": 1.0, "C": 10.0, "I": 25.4}  # (DIM): millimetres in a lens unit
-ROTATIONAL = ("SPH", "CON", "ASP")  # (TYP SUR) of the surfaces that are the same in every direction
+ROTATIONAL = ("SPH", "CON", "ASP", "SPS ODD", "SPS QBF", "SPS QCN")  # (TYP SUR) of the surfaces that are the same in every direction
 STEPS = 10  # heights at which a conic or aspheric element is looked at between its centre and edge
 _MODEL = re.compile(r"\d{1,6}\.\d{1,6}|[\d.+-]+:[\d.+-]+")  # a fictitious glass code, as glass_name gives it
 

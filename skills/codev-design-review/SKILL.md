@@ -9,7 +9,7 @@ A review ends in a short written verdict: what the lens is, how well it performs
 
 ## Steps
 
-1. **Identify the lens.** `get_system_summary`, `get_system_data` and `get_surface_table`. Done when you can state the focal length, f-number or NA, field, wavelengths, element count, glasses and stop position, and whether the object is at infinity.
+1. **Identify the lens.** `get_system_summary`, `get_system_data` and `get_surface_table`. Done when you can state the focal length, f-number or NA, field, wavelengths, element count, glasses and stop position, whether the object is at infinity, and which surfaces are aspheric, decentered or tilted (`shape` and `decenter` in the surface table; no entry means a centred sphere or plane).
    Then `list_requirements`. If the lens has none, ask the user what it must achieve and record the answer with `set_requirements`; without an answer, say in the verdict that there was nothing to judge it against.
 2. **Look at it.** `plot` with `layout`. Note element shapes, edge and centre thicknesses, air gaps, vignetting and any ray clipping. Done when you can say what each element is (step 5 measures the edges).
 3. **Measure image quality** on every field: `get_wavefront_error` (with `best_focus` too, so a pure focus error shows up), `get_rms_spot`, and `get_mtf` at frequencies that suit the use (from the user, or ask; for a sensor, its Nyquist and half-Nyquist). Done when you have per-field numbers and know whether each field is diffraction-limited (Strehl at least 0.8, or about 0.07 waves RMS).

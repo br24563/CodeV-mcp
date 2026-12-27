@@ -21,7 +21,7 @@ import re
 import shutil
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from codev_mcp.engine import CodeVEngine, CodeVError, Ops
 from codev_mcp.paths import LEGACY_START_DIR, default_start_dir
@@ -283,6 +283,49 @@ def put_back(ops: Ops, copy: Path, want: dict) -> dict[str, Any] | None:
     if r["errors"] or diffs:
         return {"errors": r["errors"], "differences": diffs[:10], "copy": str(copy)}
     return None
+
+
+def attempt(ops: Ops, copy: Path, change: Callable[[], dict]) -> dict:
+    """Make a change to the lens in full or not at all.
+
+    ``change`` returns the result. If that says ``ok`` is false, or ``change``
+    raises, the lens is put back from ``copy``, which is saved first, and
+    ``error_detail`` says so. The copy stays only if putting it back failed.
+    """
+    own = fingerprint(ops)
+    r = ops.cmd(f'sav "{copy}"')
+    if r["errors"] or not copy.is_file():
+        return {"ok": False, "error_detail": "Could not save a copy of the lens to go back to, so nothing was changed."}
+    try:
+        out = change()
+    except Exception as exc:
+        out = {"ok": False, "error_detail": f"{type(exc).__name__}: {exc}."}
+    if out.get("ok", True):
+        copy.unlink(missing_ok=True)
+        return out
+    try:
+        problem = put_back(ops, copy, own)
+    except Exception as exc:
+        problem = {"differences": [f"{type(exc).__name__}: {exc}"]}
+    if problem:
+        return {**out, **problem, "copy": str(copy), "error_detail": out["error_detail"]
+                + f" The lens could not be put back. A copy from before is in {copy}: open it with open_lens."}
+    copy.unlink(missing_ok=True)
+    return {**out, "error_detail": out["error_detail"] + " The lens is as it was before the call."}
+
+
+def attempt_copy(engine: CodeVEngine, stem: str) -> Path:
+    """Where ``attempt`` can save its copy."""
+    folder = Path(engine.start_dir) / "snapshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    return work_copy(folder, stem)
+
+
+def name_copy(result: dict, copy: Path) -> dict:
+    """Say where the copy is when it was left, also when CODE V hung or stopped, and the lens went with it."""
+    if not result["ok"] and copy.is_file():
+        result.setdefault("copy", str(copy))
+    return result
 
 
 def restore_snapshot(engine: CodeVEngine, label: str) -> dict:

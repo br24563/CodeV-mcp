@@ -40,6 +40,10 @@ _Avoid_: skipped, OK
 A glass's availability on one scale for all catalogs: preferred, standard, inquiry, discontinued or unknown.
 _Avoid_: availability code (the catalog's own), status
 
+**Decenter kind**:
+What a decentered or tilted surface does to those after it: basic (they follow), decenter-and-return (they do not), bend (they follow the reflected axis), reverse (undoes a basic one) or return (back in line with an earlier surface).
+_Avoid_: decenter type, and "return" for decenter-and-return
+
 **Not checked**:
 The state of a **Requirement** that could not be measured, or whose value is flagged unreliable. Never a pass.
 _Avoid_: skipped, unknown, N/A
