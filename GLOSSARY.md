@@ -33,8 +33,12 @@ The thickness of a finished element at its full diameter, where a concave surfac
 _Avoid_: ET (alone), rim thickness
 
 **Not judged**:
-What the manufacturability check cannot assess, such as a mirror, a tilted surface or a model glass. Never fine.
+What the manufacturability check cannot assess, such as a mirror, a tilted surface or a model glass. Never fine, and listed apart from the verdict, which is about the rest.
 _Avoid_: skipped, OK
+
+**Cemented interface**:
+Where two elements are bonded: one surface shared by two glasses, or two surfaces of the same shape with only cement or nothing between them.
+_Avoid_: cemented surface (for the pair), glue line
 
 **Availability tier**:
 A glass's availability on one scale for all catalogs: preferred, standard, inquiry, discontinued or unknown.

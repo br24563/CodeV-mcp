@@ -201,7 +201,8 @@ def test_a_limit_that_makes_no_sense_is_refused(eng, bad):
 def test_what_the_check_cannot_judge_is_never_reported_as_fine(eng, change, reason):
     lens(eng, *biconvex(**change))
     r = check()
-    assert r["verdict"] == "incomplete" and r["elements"][0]["status"] == "not_judged", r
+    assert not r["verdict"] == "pass" and r["elements"][0]["status"] == "not_judged", r
+    assert reason in r["summary"]
     assert any(reason in n["reason"] and 1 in n["surfaces"] for n in r["not_judged"]), r["not_judged"]
 
 
@@ -211,13 +212,115 @@ def test_a_model_glass_does_not_hide_a_thin_edge(eng):
     assert r["verdict"] == "fail" and ("edge_thickness", "impossible") in found and r["not_judged"]
 
 
-def test_a_cemented_doublet_has_two_elements_and_an_interface_not_judged(eng):
-    lens(eng, {**GLASS, "rdy": 50.0, "thi": 5.0, "sd": 10.0}, {**GLASS, "gla": "HF1", "cat": "CDGM", "rdy": -50.0,
-         "thi": 2.0, "sd": 10.0}, {**AIR, "rdy": FLAT, "thi": 40.0, "sd": 10.0})
+def test_the_verdict_on_what_was_judged_is_apart_from_what_was_not(eng):
+    """One element that cannot be judged does not hide that the others are fine, and is not called fine."""
+    lens(eng, *biconvex(), *biconvex(**{"typ sur": "CYL"}))
+    r = check()
+    assert r["verdict"] == "pass_where_judged"
+    assert r["counts"]["judged"] == {"elements": 1, "air_gaps": 0, "cemented_interfaces": 0}
+    assert "1 of 2 elements" in r["summary"] and "CYL" in r["summary"] and "not to be taken as fine" in r["summary"]
+    lens(eng, *biconvex(**{"typ sur": "CYL"}))
+    r = check()
+    assert r["verdict"] == "nothing_judged" and "Nothing could be judged" in r["summary"]
+    lens(eng, *biconvex())
+    r = check()
+    assert r["verdict"] == "pass" and r["not_judged"] == [] and "Not judged" not in r["summary"]
+
+
+def test_a_finding_is_the_verdict_whatever_else_was_not_judged(eng):
+    lens(eng, *biconvex(thi=1.9), *biconvex(**{"typ sur": "CYL"}))
+    r = check()
+    assert r["verdict"] == "fail" and "Not judged" in r["summary"]
+
+
+# -- cemented elements ------------------------------------------------------------
+
+
+FLINT = {**GLASS, "gla": "HF1", "cat": "CDGM"}
+
+
+def doublet(crown=5.0, flint=2.0, r2=-50.0, between=(), **more):
+    """A crown and a flint that share a surface, or with ``between`` two, the second of them given there."""
+    return [{**GLASS, "rdy": 50.0, "thi": crown, "sd": 10.0}, *between,
+            {**FLINT, "rdy": r2, "thi": flint, "sd": 10.0, **more}, {**AIR, "rdy": FLAT, "thi": 40.0, "sd": 10.0}]
+
+
+def test_a_cemented_doublet_that_can_be_made_passes(eng):
+    lens(eng, *doublet())
     r = check()
     assert [e["surfaces"] for e in r["elements"]] == [[1, 2], [2, 3]] and r["air_gaps"] == []
-    assert [n["surfaces"] for n in r["not_judged"]] == [[2]] and "cemented" in r["not_judged"][0]["reason"]
-    assert r["verdict"] == "incomplete" and [e["status"] for e in r["elements"]] == ["ok", "ok"]
+    assert [e["status"] for e in r["elements"]] == ["ok", "ok"]
+    assert r["elements"][1]["edge_thickness"] == pytest.approx(2.0 + sag(50, 10))
+    (i,) = r["cemented_interfaces"]
+    assert (i["surfaces"], i["form"], i["diameters"], i["status"]) == ([2], "one shared surface", [20.0, 20.0], "ok")
+    assert r["verdict"] == "pass" and r["not_judged"] == []
+    assert "cement" in r["summary"] and "not covered" in r["summary"]  # outside the check, and said each time
+
+
+def test_an_element_of_a_doublet_is_judged_like_any_other(eng):
+    lens(eng, *doublet(crown=1.9))
+    r, found = findings()
+    assert r["verdict"] == "fail" and found == {("edge_thickness", "impossible")} and r["findings"][0]["surfaces"] == [1, 2]
+    lens(eng, *doublet(flint=0.5))
+    r, found = findings()
+    assert r["verdict"] == "review" and found == {("diameter_to_thickness", "beyond_limit")}
+
+
+@pytest.mark.parametrize("change, reason", [({"typ dec": "DAR"}, "tilted"), ({"typ sur": "CYL"}, "CYL")])
+def test_a_cemented_surface_that_cannot_be_judged_is_named(eng, change, reason):
+    lens(eng, *doublet(**change))
+    r = check()
+    assert r["cemented_interfaces"][0]["status"] == "not_judged" and r["verdict"] == "nothing_judged"
+    assert any(n["surfaces"] == [2] and "cemented" in n["reason"] and reason in n["reason"] for n in r["not_judged"]), r
+
+
+def layer(r=-50.0, thi=0.01, **more):
+    """The first surface of a layer of cement entered as a glass."""
+    return {**GLASS, "gla": "1.5600:50.0", "cat": "", "rdy": r, "thi": thi, "sd": 10.0, **more}
+
+
+def test_a_layer_of_cement_is_not_an_element(eng):
+    lens(eng, *doublet(between=[layer()]))
+    r = check()
+    assert [e["surfaces"] for e in r["elements"]] == [[1, 2], [3, 4]] and r["not_judged"] == []
+    (i,) = r["cemented_interfaces"]
+    assert i["surfaces"] == [2, 3] and i["form"] == "a thin layer between two surfaces" and i["thickness"] == 0.01
+    assert r["verdict"] == "pass" and r["findings"] == []
+    q = judged(eng, {"quantity": "center_thickness", "min": 1.0})
+    assert q["center_thickness"]["status"] == "pass"  # the cement does not count there either
+
+
+def test_cemented_surfaces_whose_radii_do_not_match(eng):
+    lens(eng, *doublet(between=[layer(r=-60.0, thi=0.05)], r2=-61.0))
+    r, found = findings()
+    assert found == {("cemented_radii", "beyond_limit")} and r["verdict"] == "review", r["findings"]
+    f = r["findings"][0]
+    assert f["surfaces"] == [2, 3] and f["value"] == pytest.approx(sag(60, 10) - sag(61, 10)) and "match" in f["message"]
+    lens(eng, *doublet(between=[layer(r=-50.0, thi=0.01)], r2=-40.0))  # bent more, so they cross
+    r, found = findings()
+    assert ("cemented_radii", "impossible") in found and r["verdict"] == "fail"
+
+
+def test_two_surfaces_in_contact_with_the_same_radius_are_cemented(eng):
+    contact = {**AIR, "rdy": -50.0, "thi": 0.0, "sd": 10.0}
+    lens(eng, *doublet(between=[contact]))
+    r = check()
+    assert r["air_gaps"] == [] and r["cemented_interfaces"][0]["form"] == "two surfaces in contact" and r["verdict"] == "pass"
+    lens(eng, *doublet(between=[contact], r2=-51.0))
+    assert findings()[1] == {("cemented_radii", "beyond_limit")}
+    lens(eng, *doublet(between=[contact], r2=-49.0))
+    assert findings()[1] == {("cemented_radii", "impossible")}
+    lens(eng, *doublet(between=[contact], r2=-400.0))  # they touch on the axis only: an air gap
+    r = check()
+    assert r["cemented_interfaces"] == [] and len(r["air_gaps"]) == 1
+
+
+def test_a_mirror_on_the_back_of_a_glass_is_not_a_cemented_interface(eng):
+    lens(eng, {**GLASS, "rdy": -80.0, "thi": 5.0, "sd": 10.0}, {**GLASS, "rdy": -100.0, "thi": -5.0, "sd": 10.0, "rmd": "REFL"},
+         {**AIR, "rdy": -80.0, "thi": -40.0, "sd": 10.0})
+    r = check()
+    assert r["cemented_interfaces"] == [] and r["verdict"] == "nothing_judged"
+    assert all("mirror" in n["reason"] for n in r["not_judged"]) and len(r["not_judged"]) == 2
 
 
 def test_an_aperture_that_cannot_be_traced_is_not_judged(eng):
@@ -243,7 +346,7 @@ def test_a_convex_surface_that_ends_before_the_diameter_is_not_judged(eng):
 
 def test_a_lens_without_elements_does_not_pass(eng):
     lens(eng, {**AIR, "rdy": FLAT, "thi": 5.0})
-    assert check()["verdict"] == "incomplete"
+    assert check()["verdict"] == "nothing_judged"
 
 
 # -- zoom -----------------------------------------------------------------------
@@ -279,7 +382,7 @@ def test_a_snapshot_that_cannot_be_compared_is_not_judged(eng):
     server.save_snapshot("before")
     lens(eng, *biconvex(), *biconvex())
     r = check(snapshot="before")
-    assert r["verdict"] == "incomplete" and any("before" in n["reason"] for n in r["not_judged"])
+    assert r["verdict"] == "pass_where_judged" and any("before" in n["reason"] for n in r["not_judged"])
     r = server.check_manufacturability(snapshot="nosuch")
     assert not r["ok"] and "nosuch" in r["error_detail"]
 

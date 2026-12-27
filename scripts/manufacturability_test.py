@@ -115,6 +115,27 @@ def thicknesses(tmp: Path) -> None:
     server.delete_snapshot("small")
 
 
+def cemented() -> None:
+    """The double Gauss has two cemented pairs. One is then taken apart into two surfaces with cement between them."""
+    server.open_lens("cv_lens:dbgauss")
+    r = compare_with_hand("double Gauss")
+    pairs = r["cemented_interfaces"]
+    check("its cemented pairs are judged", [i["form"] for i in pairs] == ["one shared surface"] * 2
+          and all(i["status"] == "ok" for i in pairs) and not any("cement" in n["reason"] for n in r["not_judged"]), r)
+    print("    ", r["verdict"], "-", r["summary"])
+    count, s = len(r["elements"]), pairs[0]["surfaces"][0]
+    row = server.get_surface_table()["surfaces"][s]
+    radius = 0.0 if abs(row["radius"]) > 1e10 else row["radius"]
+    server.insert_surface(s, radius=radius, thickness=0.01, glass="1.56:50")
+    r = server.check_manufacturability()
+    check("a layer of cement is no element", len(r["elements"]) == count and r["cemented_interfaces"][0]["surfaces"] == [s, s + 1]
+          and r["cemented_interfaces"][0]["status"] == "ok" and close(r["cemented_interfaces"][0]["thickness"], 0.01), r)
+    server.set_surface(s + 1, radius=radius * 1.05 if radius else 900.0)
+    r = server.check_manufacturability()
+    check("radii that do not match are found", any(what == "cemented_radii" and where == (s, s + 1)
+                                                   for what, _, where in findings(r)), r["cemented_interfaces"])
+
+
 def what_the_optimizer_holds() -> None:
     server.open_lens("cv_lens:cooke1")
     r = server.optimize(
@@ -180,7 +201,10 @@ def sweep(part: str) -> None:
             check(f"{name}: no error or stray warning", False, r)
             continue
         never = [e for e in r["elements"] if e["status"] == "ok" and e["edge_thickness"] is None]
-        check(f"{name}: {r['verdict']} {r['counts']}", not never and (r["verdict"] != "pass" or not r["not_judged"]), never)
+        called_fine = r["verdict"] == "pass" and r["not_judged"] or r["not_judged"] and "Not judged" not in r["summary"]
+        check(f"{name}: {r['verdict']} {r['counts']}", not never and not called_fine, [never, r["not_judged"]])
+        for i in r["cemented_interfaces"]:
+            seen[f"cemented: {i['form']} {i['status']}"] += 1
         for f in r["findings"]:
             print(f"       {f['severity']:<13}{f['what']:<23}{f['surfaces']} {f['value']:.4g} (limit {f['limit']:.4g})")
         for what, severity in {(f["what"], f["severity"]) for f in r["findings"]}:
@@ -204,6 +228,7 @@ def main() -> int:
             sweep(rest[0] if rest else "1/1")
         else:
             thicknesses(tmp)
+            cemented()
             what_the_optimizer_holds()
             spec_sheet()
             glass_swaps(tmp)

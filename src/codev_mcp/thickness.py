@@ -1,4 +1,4 @@
-"""Centre and edge thickness of every element, and the air gaps between them.
+"""Centre and edge thickness of every element, the air gaps between them, and where they are cemented.
 
 CODE V's own (ET Sk), which AUT's minimum edge thickness MNE holds, runs from
 the rim of one surface's ray footprint to the rim of the next one's. The two
@@ -14,6 +14,10 @@ the finished element, from CODE V's thicknesses and its SAGF function:
   own clear aperture, as such a surface is ground. Its sphere may end there.
 
 (ET Sk) is given beside it. Heights are along Y.
+
+Two elements are cemented where they share a surface, where only a layer
+thinner than CEMENT lies between them, or where two surfaces of the same shape
+are in contact. Such a layer is no element and such a contact no air gap.
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ from codev_mcp.engine import Ops
 
 UNITS_MM = {"M": 1.0, "C": 10.0, "I": 25.4}  # (DIM): millimetres in a lens unit
 ROTATIONAL = ("SPH", "CON", "ASP", "SPS ODD", "SPS QBF", "SPS QCN")  # (TYP SUR) of the surfaces that are the same in every direction
+CEMENT = 0.1  # mm: glass thinner than this between two others is their cement; real layers are about 0.01
+TOUCH = 0.005  # mm: a gap this close to zero is contact, as where elements are spaced by their edges
 STEPS = 10  # heights at which a conic or aspheric element is looked at between its centre and edge
 _MODEL = re.compile(r"\d{1,6}\.\d{1,6}|[\d.+-]+:[\d.+-]+")  # a fictitious glass code, as glass_name gives it
 
@@ -103,23 +109,35 @@ def measure(ops: Ops, zooms: list[int]) -> dict[str, Any]:
     """Every element and air gap, with what could not be measured and why.
 
     ``elements`` have ``edge_thickness`` None where ``unmeasured`` says why;
-    ``not_judged`` is what no thickness can say (a glass that cannot be bought,
-    a cemented interface, a mirror). ``clear`` holds the clear semi-diameters.
+    ``not_judged`` is what no thickness can say (the substrate of a mirror).
+    ``cemented`` is where two elements are bonded. ``clear`` holds the clear
+    semi-diameters.
     """
     lens = _Surfaces(ops, zooms)
-    runs = _runs(lens)
+    mm = UNITS_MM.get(lens._text("(DIM)"), 1.0)
+    pieces = _runs(lens)
+    layers = {run for before, run, after in zip(pieces, pieces[1:], pieces[2:]) if _is_layer(lens, before, run, after, mm)}
+    runs = [run for run in pieces if run not in layers]
     elements = [_element(lens, a, b) for a, b in runs]
     inside = {s for a, b in runs for s in (a, b)}
     not_judged = [{"surfaces": [s], "reason": "a mirror: the thickness of its substrate is not in the lens"}
                   for s in range(1, lens.last) if lens.reflects[s] and s not in inside]
-    gaps = []
-    for (_, b), (c, _) in zip(runs, runs[1:]):
-        if b == c:
-            not_judged.append({"surfaces": [b], "reason": "a cemented interface: the cement and how the two elements' "
-                               "diameters fit are not judged"})
-        elif not any(lens.reflects[s] for s in range(b, c + 1)):
-            gaps.append(_gap(lens, b, c))
-    return {"elements": elements, "air_gaps": gaps, "not_judged": not_judged,
+    gaps, cemented = [], []
+    for k, ((_, b), (c, _)) in enumerate(zip(runs, runs[1:])):
+        if any(lens.reflects[s] for s in range(b, c + 1)):
+            continue  # b == c is then one glass, passed twice, with a mirror on its back
+        if b == c or (b, c) in layers:
+            cemented.append(_interface(lens, b, c))
+        else:
+            gap = _gap(lens, b, c)
+            contact = c == b + 1 and gap["axial"] is not None and abs(gap["axial"]) < 1e-9 and "unmeasured" not in gap
+            if contact and abs(gap["edge"]) * mm < CEMENT:
+                cemented.append(_interface(lens, b, c))
+            else:
+                gaps.append(gap)
+                continue
+        cemented[-1]["diameters"] = [elements[k]["diameter"], elements[k + 1]["diameter"]]
+    return {"elements": elements, "air_gaps": gaps, "cemented": cemented, "not_judged": not_judged,
             "clear": {s: lens.clear(s)[0] for s in sorted(inside) if s < lens.last}, "glass": lens.glass}
 
 
@@ -136,6 +154,32 @@ def _runs(lens: _Surfaces) -> list[tuple[int, int]]:
         runs.append((s, end))
         s = end
     return runs
+
+
+def _is_layer(lens: _Surfaces, before: tuple[int, int], run: tuple[int, int], after: tuple[int, int], mm: float) -> bool:
+    """Whether this piece of glass is the cement between the two beside it."""
+    a, b = run
+    if before[1] != a or after[0] != b or b != a + 1 or lens.reflects[a] or lens.reflects[b]:
+        return False
+    return 0 <= lens.axial(a, b)[0] * mm < CEMENT
+
+
+def _interface(lens: _Surfaces, b: int, c: int) -> dict[str, Any]:
+    """Where two elements are cemented: how far the two surfaces are from having the same shape."""
+    out: dict[str, Any] = {"surfaces": [b] if b == c else [b, c], "form": "one shared surface", "diameters": None}
+    if b != c:
+        thick = lens.axial(b, c)[0]
+        out.update(form="a thin layer between two surfaces" if lens.solid(b) else "two surfaces in contact", thickness=thick)
+    if why := next(filter(None, (lens.problem(s) for s in (b, c))), None):
+        return {**out, "unmeasured": why}
+    if b == c:
+        return out
+    height = min(lens.clear(b)[0], lens.clear(c)[0])
+    apart = [(lens.sag(b, height * k / STEPS), lens.sag(c, height * k / STEPS)) for k in range(1, STEPS + 1)]
+    if any(one is None or two is None for one, two in apart):
+        return {**out, "unmeasured": f"CODE V gives no sag for surface {b} or {c} within {height:.6g}"}
+    differences = [lens.sign(b) * (two - one) for one, two in apart]
+    return {**out, "at_semi_diameter": height, "radii_mismatch": max(differences, key=abs), "thinnest": thick + min(0.0, *differences)}
 
 
 def _glass_problem(lens: _Surfaces, s: int) -> str | None:

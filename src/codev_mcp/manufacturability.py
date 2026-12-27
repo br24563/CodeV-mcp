@@ -2,7 +2,8 @@
 
 The measurements are in thickness.py. The default limits are common shop rules
 of thumb, not facts about any supplier, and results say so. Whatever cannot be
-judged is listed as such and keeps the verdict from being a pass.
+judged is listed as such, apart from the verdict on what was: only a lens
+that was judged throughout gets a plain pass.
 """
 
 from __future__ import annotations
@@ -21,17 +22,19 @@ EDGE_SHARE, EDGE_LEAST, EDGE_MOST = 0.01, 0.2, 0.5
 CENTER = 0.3
 RATIO = 30.0  # diameter to centre thickness
 BLOCK = 3.0  # centre thickness to diameter
-TOUCH = 0.005  # an air gap this close to zero is contact, as where elements are spaced by their edges
+MATCH = 0.01  # difference in sag between two cemented surfaces, which the cement would have to fill
 GROWTH = 10.0  # per cent
 RULE = "rule of thumb"
-NOTE = ("verdict: fail if something is impossible or beyond a limit that was given; review if it is only beyond a rule "
-        "of thumb; incomplete if nothing is beyond a limit but not everything could be judged. Limits marked 'rule of "
+NOTE = ("verdict is about what was judged: fail if something is impossible or beyond a limit that was given; review if it is "
+        "only beyond a rule of thumb; pass if everything was judged and nothing is; pass_where_judged if nothing is, but "
+        "not_judged lists parts of the lens that could not be judged and may not be fine; nothing_judged. Limits marked 'rule of "
         "thumb' are common shop values, not facts about the user's supplier: ask for the "
         "supplier's own and pass them. edge_thickness is that of the finished element: both surfaces at its full "
         "diameter, a concave one flat outside its clear aperture, with no allowance added for mounting. diameter_from "
         "says what set the diameter: a user aperture, the ray footprint (without a user aperture) or an edge aperture. "
         "codev_edge_thickness is CODE V's (ET), each surface at its own ray footprint, which optimize's min_edge holds. "
-        "Only thicknesses, diameters and air gaps are judged: not steepness, aspheric shape, tolerances or cost.")
+        "Only thicknesses, diameters, air gaps and whether cemented radii match are judged: not steepness, aspheric shape, "
+        "tolerances, cost, the cement, or the stress between cemented glasses that expand differently.")
 SEVERITY = ("impossible", "beyond_limit", "near_limit")
 
 
@@ -59,6 +62,10 @@ def check(engine: CodeVEngine, limits: dict[str, float | None], snapshot: str | 
         judge.gap(g)
         if "unmeasured" in g:
             not_judged.append({"surfaces": g["surfaces"], "reason": "the air gap: " + g.pop("unmeasured")})
+    for i in now["cemented"]:
+        judge.interface(i)
+        if "unmeasured" in i:
+            not_judged.append({"surfaces": i["surfaces"], "reason": "the cemented interface: " + i.pop("unmeasured")})
     if not now["elements"]:
         not_judged.append({"surfaces": [], "reason": "the lens has no elements of glass"})
 
@@ -82,12 +89,36 @@ def check(engine: CodeVEngine, limits: dict[str, float | None], snapshot: str | 
     # A rule of thumb says what to look at. Only what cannot exist, or breaks a limit of the user's, fails.
     failed = any(f["severity"] == "impossible" or f["severity"] == "beyond_limit" and f["limit_from"] == "given"
                  for f in findings)
+    parts = {"elements": now["elements"], "air_gaps": now["air_gaps"], "cemented_interfaces": now["cemented"]}
+    judged = {"elements": sum(e["edge_thickness"] is not None for e in now["elements"]),
+              "air_gaps": sum(g["edge"] is not None for g in now["air_gaps"]),
+              "cemented_interfaces": sum(i["status"] != "not_judged" for i in now["cemented"])}
+    verdict = ("fail" if failed else "review" if counts["beyond_limit"] else "nothing_judged" if not any(judged.values())
+               else "pass_where_judged" if not_judged else "pass")
     return {
-        "ok": True, "verdict": "fail" if failed else "review" if counts["beyond_limit"] else "incomplete" if not_judged else "pass",
-        "counts": {"elements": len(now["elements"]), **counts, "not_judged": len(not_judged)},
-        "findings": findings, "not_judged": not_judged, "elements": now["elements"], "air_gaps": now["air_gaps"],
+        "ok": True, "verdict": verdict, "summary": _summary(verdict, counts, parts, judged, not_judged),
+        "counts": {"elements": len(now["elements"]), **counts, "not_judged": len(not_judged), "judged": judged},
+        "findings": findings, "not_judged": not_judged, **parts,
         "limits": judge.limits(snapshot), "units": {"M": "mm", "C": "cm", "I": "in"}.get(now["unit"], now["unit"]),
         "note": NOTE, "errors": now["errors"], "warnings": warnings}
+
+
+def _summary(verdict: str, counts: dict[str, int], parts: dict[str, list], judged: dict[str, int], not_judged: list[dict]) -> str:
+    """The verdict in words, with what it does not cover."""
+    of = ", ".join(f"{judged[k]} of {len(rows)} {k.replace('_', ' ')}" for k, rows in parts.items() if rows)
+    found = ", ".join(f"{n} {kind.replace('_', ' ')}" for kind, n in counts.items() if n)
+    if verdict == "nothing_judged":
+        said = "Nothing could be judged."
+    elif verdict in ("fail", "review"):
+        said = f"Judged {of}: {found}. " + ("It cannot be made as it is, or breaks a limit given." if verdict == "fail" else
+                                            "Beyond a rule of thumb: ask the supplier.")
+    else:
+        said = f"Judged {of}: nothing is beyond a limit" + (f" ({found})." if found else ".")
+    if not_judged:
+        said += " Not judged, and not to be taken as fine: " + "; ".join(dict.fromkeys(x["reason"] for x in not_judged)) + "."
+    if judged["cemented_interfaces"]:
+        said += " The cement, and stress between cemented glasses that expand differently, are not covered."
+    return said
 
 
 def _not_comparable(now: dict, then: dict) -> str | None:
@@ -114,7 +145,7 @@ class _Judge:
         defaults: dict[str, Any] = {
             "min_edge": f"{EDGE_SHARE:.0%} of the diameter, but at least {EDGE_LEAST:g} mm and at most {EDGE_MOST:g} mm",
             "min_center": CENTER / self.mm, "max_diameter_to_thickness": RATIO, "max_thickness_to_diameter": BLOCK,
-            "min_air_gap": 0.0, **({"max_growth_percent": GROWTH} if snapshot is not None else {})}
+            "min_air_gap": 0.0, "max_cemented_mismatch": MATCH / self.mm, **({"max_growth_percent": GROWTH} if snapshot is not None else {})}
         return {k: {"value": self.given[k], "from": "given"} if k in self.given else {"value": v, "from": RULE}
                 for k, v in defaults.items()}
 
@@ -171,12 +202,23 @@ class _Judge:
         b, c = g["surfaces"]
         value, where = min((g[k], k) for k in ("axial", "edge") if g[k] is not None)
         name = f"The air gap between surfaces {b} and {c}, {'on the axis' if where == 'axial' else 'at the edge'},"
-        if abs(value) <= TOUCH / self.mm:
+        if abs(value) <= thickness.TOUCH / self.mm:
             value, name = 0.0, f"{name} where they touch,"
         self._add(g, "min_air_gap", "air_gap", value, self._length("min_air_gap", 0.0), [b, c], name,
                   impossible=f"Surfaces {b} and {c} of neighbouring elements cross "
                              + ("on the axis" if where == "axial" else "at the edge"),
                   **({"zoom": g["zoom"]} if "zoom" in g else {}))
+
+    def interface(self, i: dict[str, Any]) -> None:
+        i["status"] = "not_judged" if "unmeasured" in i else "ok"
+        if "radii_mismatch" not in i:
+            return  # one shared surface: its radius matches itself
+        b, c = i["surfaces"]
+        crossing = i["thinnest"] < -thickness.TOUCH / self.mm
+        self._add(i, "max_cemented_mismatch", "cemented_radii", i["thinnest"] if crossing else abs(i["radii_mismatch"]),
+                  MATCH / self.mm, [b, c], f"The cemented surfaces {b} and {c} do not match: how much their distance varies, "
+                  f"{abs(i['radii_mismatch']):.3g} within the clear aperture,", highest=True, impossible=f"The cemented surfaces "
+                  f"{b} and {c} cross within the clear aperture: their radii do not match" if crossing else None)
 
     def growth(self, then: dict[int, float | None], now: dict[int, float | None], snapshot: str) -> None:
         most = self.given.get("max_growth_percent", GROWTH)

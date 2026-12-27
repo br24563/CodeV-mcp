@@ -69,7 +69,8 @@ change, `check_requirements` gives pass or fail and the margin for each, and
 After a change of shape, and before calling a design finished, run
 `check_manufacturability`: edge and centre thicknesses, surfaces that cross,
 extreme proportions, and with `snapshot` the diameters that grew. Its default
-limits are rules of thumb, and what it lists in `not_judged` is not fine: say both.
+limits are rules of thumb. Its verdict covers only what was judged: give what is in
+`not_judged` beside it, never as fine.
 
 Use `plot` to look at the design: `layout` shows element shapes, edge
 thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
@@ -1015,12 +1016,17 @@ def check_manufacturability(
 
     Limits are in lens units. Without them, shop rules of thumb are used,
     which `limits` states: tell the user they are not their supplier's.
+    `cemented_interfaces` lists where elements are bonded: a shared surface, a
+    layer thinner than 0.1 mm (which then counts as cement, not as an element)
+    or two surfaces in contact, whose radii must match.
+
     `not_judged` lists what the check cannot judge (mirrors, tilted or
-    non-rotational surfaces, cemented interfaces, model, private and gradient
-    glasses), with the reason. `verdict` is "fail" if something is impossible
-    or beyond a limit you gave, "review" if only beyond a rule of thumb,
-    "incomplete" if nothing is but some of the lens was not judged, else
-    "pass". The lens is not changed; with `snapshot` it is put back, and
+    non-rotational surfaces, model, private and gradient glasses), with the
+    reason. `verdict` is about the rest: "fail" if something is impossible or
+    beyond a limit you gave, "review" if only beyond a rule of thumb, "pass" if
+    all of the lens was judged and nothing is, "pass_where_judged" if nothing
+    is but `not_judged` is not empty, or "nothing_judged". `summary` says it in
+    words. Never call what is in `not_judged` fine. The lens is not changed; with `snapshot` it is put back, and
     verified, after the snapshot was looked at.
     """
     limits = {"min_edge": min_edge, "min_center": min_center, "max_diameter_to_thickness": max_diameter_to_thickness,

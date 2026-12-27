@@ -23,8 +23,11 @@ described in the README's Support section.
   surfaces that cross, thicknesses and diameter-to-thickness ratios beyond a
   limit or near it, with the margin, and with a snapshot the clear diameters
   that grew. You can give your supplier's limits; the defaults are rules of thumb.
-  Mirrors, tilted or non-rotational surfaces, cemented interfaces and model,
-  private or gradient glasses are listed as not judged, never as fine (#31).
+  Mirrors, tilted or non-rotational surfaces and model, private or gradient
+  glasses are listed as not judged, never as fine (#31). The verdict is about
+  the rest, and is a plain "pass" only if the whole lens was judged. Cemented
+  elements are judged like any other, and separate cemented surfaces must have
+  matching radii.
 - Edge and centre thickness can be recorded with `set_requirements`, as
   `edge_thickness` and `center_thickness`.
 - `replace_glass` changes one glass for another on several surfaces in one call,
