@@ -166,8 +166,16 @@ def check_lens(name: str, full: bool = True) -> dict:
     else:
         before = next(row["thickness"] for row in table if row["surface"] == air)
         e = server.set_surface(air, None, round(before + 0.1, 6), None, None, False)
-        record("edit", e["ok"], f"S{air} {before} -> {e.get('after', {}).get('thickness')}; "
-               + (e.get("error_detail") or "")[:100])
+        zoomed = next(row for row in table if row["surface"] == air).get("zoomed", {}).get("thickness")
+        if zoomed:  # refused, as it would be set at every position; the other tool changes one
+            z = server.set_zoom(changes=[server.ZoomChange(parameter="thickness", surface=air, value=before + 0.1, position=1)])
+            after = next((v["values"] for v in z.get("zoom", {}).get("values", [])
+                          if (v["parameter"], v.get("surface")) == ("thickness", air)), None)
+            record("edit", not e["ok"] and "set_zoom" in e["error_detail"] and z["ok"] and after == [before + 0.1, *zoomed[1:]],
+                   f"S{air} {zoomed} -> {after}; {z.get('error_detail') or ''}"[:160])
+        else:
+            record("edit", e["ok"], f"S{air} {before} -> {e.get('after', {}).get('thickness')}; "
+                   + (e.get("error_detail") or "")[:100])
 
     back = server.restore_snapshot(f"cov-{name}")
     record("restore_snapshot", back["ok"], "; ".join(back.get("differences", [])[:2])[:160] or back.get("error_detail", "")[:120])
