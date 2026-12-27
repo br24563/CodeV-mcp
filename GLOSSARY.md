@@ -28,6 +28,18 @@ _Avoid_: constraint (what an optimization holds), specification, goal
 The **Requirements** recorded for one lens, known by its title, and kept across restarts.
 _Avoid_: requirement set, spec file
 
+**Edge thickness**:
+The thickness of a finished element at its full diameter, where a concave surface is flat outside its clear aperture. CODE V's own (ET), each surface at its own ray footprint, is always named as CODE V's.
+_Avoid_: ET (alone), rim thickness
+
+**Not judged**:
+What the manufacturability check cannot assess, such as a mirror, a tilted surface or a model glass. Never fine.
+_Avoid_: skipped, OK
+
+**Availability tier**:
+A glass's availability on one scale for all catalogs: preferred, standard, inquiry, discontinued or unknown.
+_Avoid_: availability code (the catalog's own), status
+
 **Not checked**:
 The state of a **Requirement** that could not be measured, or whose value is flagged unreliable. Never a pass.
 _Avoid_: skipped, unknown, N/A

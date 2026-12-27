@@ -17,6 +17,7 @@ Everything here is synthetic; nothing is taken from a CODE V installation.
 from __future__ import annotations
 
 import copy
+import math
 import pickle
 import re
 import threading
@@ -252,7 +253,7 @@ class FakeCodeV:
                     self._events.OnCodeVWarning("Warning: Aperture has not been defined")
                     return 0.0
                 value = s[key]
-        elif m := re.fullmatch(r"\(GLA CAT (S\w+)\)", e):
+        elif m := re.fullmatch(r"\(GLA CAT (S\w+)(?: Z1)?\)", e):
             value = self.surfaces[self._surface(m.group(1))].get("cat", "")
         elif re.fullmatch(r"\(TYP SOL (THI|CUY) S\w+\)", e):
             value = ""
@@ -260,6 +261,19 @@ class FakeCodeV:
             value = 0.01
         elif m := re.fullmatch(r"\((RMD|SD) (S\w+) Z\d+\)", e):
             value = self.surfaces[self._surface(m.group(2))].get(m.group(1).lower(), {"RMD": "REFR", "SD": 5.0}[m.group(1)])
+        elif m := re.fullmatch(r"\((MAP|ET) (S\w+) Z\d+\)", e):
+            value = self._map(m.group(2)) if m.group(1) == "MAP" else self._et(self._surface(m.group(2)))
+        elif m := re.fullmatch(r"\((TYP SUR|TYP DEC|TYP GRN) (S\w+)\)", e):
+            value = self.surfaces[self._surface(m.group(2))].get(m.group(1).lower(), "SPH" if m.group(1) == "TYP SUR" else "")
+        elif m := re.fullmatch(r"\(CIR EDG (S\w+)\)", e):
+            s = self.surfaces[self._surface(m.group(1))]
+            if s.get("edg") is None:  # like CODE V, the clear aperture's value with a warning
+                self._events.OnCodeVWarning("Warning: Aperture has not been defined")
+            value = s.get("edg") or s.get("cir") or 0.0
+        elif m := re.fullmatch(r"SAGF\((\d+),(\d+),0,([\d.E+-]+)\)", e):
+            value = self._sag(int(m.group(1)), float(m.group(3)))
+        elif m := re.fullmatch(r"\((ADX|ADY) (S\w+)\)", e):
+            value = self.surfaces[self._surface(m.group(2))].get(m.group(1).lower(), 0.0)
         elif re.fullmatch(r"\(POS Z\d+\)", e):
             value = 1.0
         elif e == "(OAL Z1)":
@@ -290,6 +304,26 @@ class FakeCodeV:
             return self._last
         self._last = value
         return value
+
+    def _map(self, qualifier: str) -> float:
+        """The clear semi-diameter in use: a user aperture, else the ray footprint."""
+        s = self.surfaces[self._surface(qualifier)]
+        return s["cir"] if s.get("cir") is not None else s.get("sd", 5.0)
+
+    def _sag(self, surface: int, height: float) -> float | None:
+        """Sag of a sphere; None (an error, as in CODE V) beyond its radius. A surface may bring its own ``sag``."""
+        s = self.surfaces[surface]
+        if "sag" in s:
+            return s["sag"](height)
+        r = s["rdy"]
+        if abs(r) >= 1e10:
+            return 0.0
+        return None if height > abs(r) else r - math.copysign(math.sqrt(r * r - height * height), r)
+
+    def _et(self, k: int) -> float:
+        """Each surface at its own ray footprint, whatever the apertures."""
+        a, b = self.surfaces[k], self.surfaces[k + 1]
+        return a["thi"] - self._sag(k, a.get("sd", 5.0)) + self._sag(k + 1, b.get("sd", 5.0))
 
     def MTF_1FLD(self, *args: Any) -> Any:  # noqa: N802
         value = self.mtf.get(tuple(args[:4]), 0.5)

@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
-from codev_mcp import analyses, apertures, requirements, snapshots
+from codev_mcp import analyses, apertures, requirements, snapshots, thickness
 from codev_mcp.engine import CodeVEngine, Ops
 from codev_mcp.optimize import EQUALITY_TOLERANCE
 from codev_mcp.requirements import QUANTITIES, SheetError
@@ -33,9 +33,15 @@ NOTE = ("margin is how far the value is inside its limit, negative outside it, i
         f"{EQUALITY_TOLERANCE:g} of it, which optimize also counts as met. Image quality is nominal, polychromatic and "
         "at the lens's own focus. A requirement that is not_checked is not a pass.")
 
+Readings = Sequence[tuple[float, dict[str, Any], dict[str, Any]]]
+
 
 class NotMeasured(Exception):
-    """There is no value to judge; the text says why."""
+    """There is no value to judge, or not every value; the text says why. ``readings`` are those there are."""
+
+    def __init__(self, reason: str, readings: Readings = ()) -> None:
+        super().__init__(reason)
+        self.readings = readings
 
 
 def _doubted(warning: str, key: tuple) -> bool:
@@ -93,8 +99,7 @@ class _Lens:
         return float(value)
 
     def _active_zooms(self) -> list[int]:
-        every = list(range(1, self.now["zooms"] + 1))
-        return [z for z in every if self.ops.soft(lambda z=z: float(self.ops.eva(f"(POS Z{z})")))[0] == 1.0] or every
+        return thickness.active_zooms(self.ops)
 
     def mirrors(self, zoom: int) -> list[int]:
         """Surfaces that turn the light back (REFL, TIR, TIRO)."""
@@ -118,8 +123,6 @@ class _Lens:
 # -- measurements ----------------------------------------------------------------
 # Each returns [(value, where, extra)] for one zoom position and field: `where` adds
 # to the place reported if this is the worst value, `extra` to the requirement's row.
-
-Readings = list[tuple[float, dict[str, Any], dict[str, Any]]]
 
 
 def _efl(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Readings:
@@ -166,6 +169,22 @@ def _lens_diameter(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Re
     if not solid:
         raise NotMeasured("the lens has no surfaces of glass or mirrors")
     return [(2 * abs(lens.item(f"SD S{s}", zoom)), {"surface": s}, {}) for s in solid]
+
+
+def _element(key: str) -> Callable[..., Readings]:
+    """A thickness of every element, as check_manufacturability gives it. It is one element at every zoom position."""
+    def measure(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Readings:
+        elements = lens.once(("thickness", 0, None), lambda: thickness.quietly(
+            lens.ops, lambda: thickness.measure(lens.ops, lens.zooms)))["elements"]
+        if not elements:
+            raise NotMeasured("the lens has no elements of glass")
+        readings = [(e[key], {"surfaces": e["surfaces"]}, {}) for e in elements if e[key] is not None]
+        if missing := ["the element at surfaces {}-{}: {}".format(*e["surfaces"], e.get("unmeasured"))
+                       for e in elements if e[key] is None]:
+            raise NotMeasured("; ".join(missing), readings)
+        return readings
+
+    return measure
 
 
 def _magnification(lens: _Lens, entry: dict, zoom: int, field: int | None) -> Readings:
@@ -238,6 +257,8 @@ MEASURES: dict[str, Callable[[_Lens, dict, int, int | None], Readings]] = {
     "overall_length": _length("OAL"),
     "total_track": _length("OAL S1..I"),
     "lens_diameter": _lens_diameter,
+    "edge_thickness": _element("edge_thickness"),
+    "center_thickness": _element("center_thickness"),
     "magnification": _magnification,
     "mtf": _mtf,
     "rms_spot_diameter": _rms_spot,
@@ -327,10 +348,11 @@ def _judge_entry(lens: _Lens, entry: dict[str, Any]) -> dict[str, Any]:
         for f in fields:
             place = {**({"zoom": z} if zoomed else {}), **({"field": f} if f else {})}
             try:
-                for value, where, extra in MEASURES[name](lens, entry, z, f):
-                    judged.append((*judge(entry, value), value, {**place, **where}, extra))
+                readings = MEASURES[name](lens, entry, z, f)
             except NotMeasured as exc:
                 missing.append({**place, "reason": str(exc)})
+                readings = exc.readings
+            judged += [(*judge(entry, value), value, {**place, **where}, extra) for value, where, extra in readings]
     met, margin, value, where, extra = min(judged, key=lambda j: j[:2], default=(True, 0.0, 0.0, {}, {}))
     if met and missing:
         if len(missing) > 1 and not judged and len({m["reason"] for m in missing}) == 1:
@@ -425,7 +447,7 @@ def compare(engine: CodeVEngine, labels: list[str], include_current: bool = True
         if version == CURRENT:
             r = engine.with_ops(lambda ops: _examine(ops, sheet), _deadline(engine))
         else:
-            r = _on_snapshot(engine, version, lambda ops: _examine_version(ops, sheet, strict=lens is None))
+            r = on_snapshot(engine, version, lambda ops: _examine_version(ops, sheet, strict=lens is None))
         if not r["ok"]:
             return {**r, "error_detail": f"{version}: {r.get('error_detail') or r.get('exception') or r['errors']}"}
         results[version] = {**_failed_version(sheet, r["failed"]), "warnings": r["warnings"]} if "failed" in r else r
@@ -446,7 +468,7 @@ def _failed_version(sheet: dict[str, Any], reason: str) -> dict[str, Any]:
     return {"lens": None, **_verdict(rows), "requirements": rows, "remarks": [], "error": reason}
 
 
-def _on_snapshot(engine: CodeVEngine, label: str, examine: Callable[[Ops], dict]) -> dict:
+def on_snapshot(engine: CodeVEngine, label: str, examine: Callable[[Ops], dict]) -> dict:
     """Run ``examine`` with a snapshot in the session, then put the session's own lens back, in one COM call."""
     folder = requirements.folder(engine)
     folder.mkdir(parents=True, exist_ok=True)

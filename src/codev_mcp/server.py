@@ -21,7 +21,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, compliance, doctor, edits, inputs, logs, montecarlo, orphans, plots, reference,
+from codev_mcp import (analyses, build_data, compliance, doctor, edits, inputs, logs, manufacturability, montecarlo, orphans, plots, reference,
                        requirements as spec_sheets, settings, snapshots, support, sysdata, toldata)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
@@ -48,8 +48,8 @@ tolerances and compensators; `tolerance_analysis` (TOR) gives sensitivities and 
 as-built performance; `monte_carlo` (TOLMONTE) gives the spread over random builds and yield.
 Read and change fields, wavelengths and the aperture with `get_system_data`, `set_fields`,
 `set_wavelengths` and `set_aperture`.
-To change the lens prefer `set_surface`, `set_variables`, `insert_surface`,
-`delete_surface` and `set_stop`, which confirm each change by reading it back,
+To change the lens prefer `set_surface`, `replace_glass` (one glass on several
+surfaces), `set_variables`, `insert_surface`, `delete_surface` and `set_stop`, which confirm each change by reading it back,
 over raw commands. `list_variables` shows what optimization would vary.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
 
@@ -58,6 +58,11 @@ record it with `set_requirements`; it is kept on disk with that lens. After a
 change, `check_requirements` gives pass or fail and the margin for each, and
 `compare_versions` puts snapshots side by side on them. A requirement that is
 `not_checked` is not a pass: tell the user.
+
+After a change of shape, and before calling a design finished, run
+`check_manufacturability`: edge and centre thicknesses, surfaces that cross,
+extreme proportions, and with `snapshot` the diameters that grew. Its default
+limits are rules of thumb, and what it lists in `not_judged` is not fine: say both.
 
 Use `plot` to look at the design: `layout` shows element shapes, edge
 thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
@@ -519,6 +524,21 @@ def set_surface(
 
 
 @mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def replace_glass(new: str, old: str | None = None, surfaces: list[int] | None = None) -> dict[str, Any]:
+    """Change one glass for another on several surfaces in one call, confirmed by read-back.
+
+    Say where with either `old`, the glass to replace wherever the lens has it
+    (`F15_SCHOTT`; without a catalog, that name from any), or `surfaces`, the
+    numbers of the surfaces that the glass follows. All or nothing: if any
+    surface does not take the new glass, the lens is put back as it was.
+    `also_changed` lists other surfaces whose glass followed, through a pickup.
+    Radii and thicknesses are not adjusted: `first_order` shows the focal
+    length before and after.
+    """
+    return edits.replace_glass(engine, new, surfaces, old)
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
 def set_variables(changes: list[VariableChange], release_solves: bool = False) -> dict[str, Any]:
     """Make radii, thicknesses or glasses variable for optimization, or freeze them.
 
@@ -685,12 +705,13 @@ def get_mtf(
 
 class Requirement(BaseModel):
     quantity: Literal[
-        "efl", "fno", "na", "epd", "back_focus", "overall_length", "total_track", "lens_diameter", "magnification",
-        "mtf", "rms_spot_diameter", "rms_wavefront", "strehl", "distortion",
+        "efl", "fno", "na", "epd", "back_focus", "overall_length", "total_track", "lens_diameter",
+        "edge_thickness", "center_thickness", "magnification", "mtf", "rms_spot_diameter", "rms_wavefront", "strehl", "distortion",
     ] = Field(description="efl; fno and na (image side; working values for a finite object); epd; back_focus (last "
               "surface to image); overall_length (first to last surface, without the image distance); total_track "
               "(first surface to image); lens_diameter (largest clear diameter of any glass or mirror surface, without "
-              "edge allowance); magnification (image size over object size, positive whether or not the image is "
+              "edge allowance); edge_thickness and center_thickness (of every glass element, each on its own; as "
+              "check_manufacturability measures them); magnification (image size over object size, positive whether or not the image is "
               "inverted); mtf (modulation 0 to 1); rms_spot_diameter (a diameter, not a radius); rms_wavefront "
               "(waves); strehl (0 to 1, from the PSF); distortion (largest size over the field, in %). Lengths are in "
               "lens units.")
@@ -768,6 +789,45 @@ def compare_versions(snapshots: list[str], include_current: bool = True, lens: s
     the title whose requirements to use.
     """
     return compliance.compare(engine, snapshots, include_current, lens)
+
+
+# -- manufacturability ----------------------------------------------------------
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=True))
+def check_manufacturability(
+    min_edge: float | None = None,
+    min_center: float | None = None,
+    max_diameter_to_thickness: float | None = None,
+    max_thickness_to_diameter: float | None = None,
+    min_air_gap: float | None = None,
+    snapshot: str | None = None,
+    max_growth_percent: float | None = None,
+) -> dict[str, Any]:
+    """Edge and centre thickness of every element and air gap, and what is hard or impossible to make.
+
+    `elements` gives each element's diameter, centre and edge thickness, the
+    sag of both surfaces at their clear apertures, and the margin of the edge
+    above its limit; `air_gaps` the distance on the axis and at the edge.
+    `findings` lists surfaces that cross, thicknesses and
+    diameter-to-thickness ratios beyond their limit, and those within 10% of
+    it (`near_limit`), each with its margin. With `snapshot`, also clear
+    diameters that grew since then by more than `max_growth_percent`.
+
+    Limits are in lens units. Without them, shop rules of thumb are used,
+    which `limits` states: tell the user they are not their supplier's.
+    `not_judged` lists what the check cannot judge (mirrors, tilted or
+    non-rotational surfaces, cemented interfaces, model, private and gradient
+    glasses), with the reason. `verdict` is "fail" if something is impossible
+    or beyond a limit you gave, "review" if only beyond a rule of thumb,
+    "incomplete" if nothing is but some of the lens was not judged, else
+    "pass". The lens is not changed; with `snapshot` it is put back, and
+    verified, after the snapshot was looked at.
+    """
+    limits = {"min_edge": min_edge, "min_center": min_center, "max_diameter_to_thickness": max_diameter_to_thickness,
+              "max_thickness_to_diameter": max_thickness_to_diameter, "min_air_gap": min_air_gap,
+              "max_growth_percent": max_growth_percent}
+    return manufacturability.check(engine, limits, snapshot)
 
 
 # -- plots --------------------------------------------------------------------
@@ -949,7 +1009,9 @@ def read_manual_page(page_id: int, offset: int = 0, max_chars: int = 6000) -> di
 def lookup_glass(name: str, catalog: str | None = None) -> dict[str, Any]:
     """Catalog data for a glass: nd, Vd, transmission range, CTE, properties, availability.
 
-    Accepts a bare name (`NBK7`) or CODE V's `NAME_CATALOG` form (`NBK7_SCHOTT`).
+    `availability_tier` puts the catalogs' own availability codes on one scale:
+    preferred, standard, inquiry, discontinued, or unknown for a code that has
+    no known place on it. Accepts a bare name (`NBK7`) or CODE V's `NAME_CATALOG` form (`NBK7_SCHOTT`).
     Suggests similar names when there is no exact match. Works without a session.
     """
     return _reference_off() or reference.lookup_glass(name, catalog)
@@ -964,17 +1026,21 @@ def search_glass(
     catalogs: list[str] | None = None,
     limit: int = 15,
     include_discontinued: bool = False,
+    rank_by: Literal["distance", "availability"] = "distance",
 ) -> dict[str, Any]:
     """Glasses near a point on the glass map (nd, Vd), nearest first.
 
     Use to find substitutes or candidates for a glass swap. `catalogs` limits
     the search, e.g. `["SCHOTT", "OHARA"]`. Discontinued glasses are left out
-    unless `include_discontinued` is true; check `availability` before choosing.
+    unless `include_discontinued` is true. `availability_tier` compares across
+    catalogs, unlike `availability`, the catalog's own wording: preferred,
+    standard, inquiry (made rarely or on request), discontinued, or unknown.
+    `rank_by` "availability" sorts by that tier first, then by distance.
     """
     if off := _reference_off():
         return off
     return reference.search_glass(
-        nd, vd, nd_tolerance, vd_tolerance, catalogs, limit, include_discontinued
+        nd, vd, nd_tolerance, vd_tolerance, catalogs, limit, include_discontinued, rank_by
     )
 
 

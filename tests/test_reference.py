@@ -1,5 +1,7 @@
 """Build a tiny reference database from synthetic help pages and a synthetic catalog."""
 
+import sqlite3
+
 import pytest
 
 from codev_mcp import build_data, reference
@@ -75,3 +77,45 @@ def test_search_glass_skips_discontinued_by_default(db):
     assert names == ["TESTBK7"]
     both = reference.search_glass(1.5168, 64.17, 0.01, 1, None, 10, include_discontinued=True)
     assert {g["name"] for g in both["results"]} == {"TESTBK7", "OLDBK7"}
+
+
+@pytest.mark.parametrize("meaning, tier", [
+    ("Preferred glass", "preferred"), ("Highest frequency melt", "preferred"), ("High volume production", "preferred"),
+    ("Standard glass", "standard"), ("Frequent production", "standard"),
+    ("Low frequency melt", "inquiry"), ("Available on inquiry", "inquiry"),
+    ("Discontinued", "discontinued"), ("Discontinued with recommended replacement glass", "discontinued"),
+    ("Not a preferred glass", "unknown"), ("Non-standard glass", "unknown"), ("Something new", "unknown"),
+    ("", "unknown"), (None, "unknown"),
+])
+def test_availability_tiers_are_never_guessed(meaning, tier):
+    assert reference.availability_tier(meaning) == tier
+
+
+def test_glasses_carry_a_tier_beside_the_catalogs_own_code(db):
+    g = reference.lookup_glass("OLDBK7")["matches"][0]
+    assert (g["availability_tier"], g["availability_code"]) == ("discontinued", "4")
+    r = reference.search_glass(1.5168, 64.17, 0.01, 1, None, 10)
+    assert [g["availability_tier"] for g in r["results"]] == ["preferred"]
+
+
+def test_search_can_rank_by_tier_before_distance(ranked):
+    def names(**kwargs):
+        return [g["name"] for g in reference.search_glass(1.5168, 64.17, 0.01, 5, None, 10, **kwargs)["results"]]
+
+    assert names() == ["NEARINQUIRY", "NEARUNKNOWN", "FARPREFERRED"]
+    assert names(rank_by="availability") == ["FARPREFERRED", "NEARINQUIRY", "NEARUNKNOWN"]
+
+
+@pytest.fixture
+def ranked(tmp_path, monkeypatch):
+    con = sqlite3.connect(tmp_path / "reference.db")
+    con.executescript("CREATE TABLE availability (code TEXT, meaning TEXT);"
+                      "INSERT INTO availability VALUES ('0', 'Preferred glass'), ('5', 'On inquiry');"
+                      "CREATE TABLE IF NOT EXISTS glasses (catalog, name, glass_code, nd REAL, vd REAL, index_source, "
+                      "availability_code, replacement);"
+                      "INSERT INTO glasses VALUES ('T', 'NEARINQUIRY', '', 1.5168, 64.17, '', '5', NULL),"
+                      "('T', 'NEARUNKNOWN', '', 1.5169, 64.17, '', '77', NULL),"
+                      "('T', 'FARPREFERRED', '', 1.5200, 63.17, '', '0', NULL);")
+    con.commit()
+    con.close()
+    monkeypatch.setenv("CODEV_MCP_DATA", str(tmp_path))

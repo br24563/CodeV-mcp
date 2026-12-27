@@ -100,6 +100,10 @@ SCRIPT = [
     ("set_aperture", {"kind": "epd", "value": 10.0}, None),
     ("set_surface", {"surface": 1}, False),  # nothing to change
     ("set_surface", {"surface": 1, "thickness": 2.5}, None),
+    ("replace_glass", {"new": "HF1"}, False),  # neither surfaces nor old
+    ("replace_glass", {"new": "HF1", "surfaces": [1]}, True),
+    ("check_manufacturability", {"min_edge": -1}, False),
+    ("check_manufacturability", {}, True),
     ("set_variables", {"changes": []}, False),
     ("set_variables", {"changes": [{"surface": 1, "parameter": "radius", "vary": True}]}, None),
     ("list_variables", {}, None),
