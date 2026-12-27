@@ -57,6 +57,10 @@ Aspheres, conics, decenters and tilts: `get_surface_table` shows them, `set_asph
 are named by power of radial height (`r^4`), never by CODE V's letters.
 To make a mirror use `set_surface` with `mirror`, and turn the sign of the thicknesses it
 names in `thickness_signs`; to fold the axis, then use `set_decenter` with kind `bend`.
+Zoom lenses and other configurations: `get_system_data` lists what differs between the zoom
+positions, and `set_zoom` changes it, one position or all. The other edit tools refuse a zoomed
+value; do not get round that with `run_command`, which sets every position without a word. The analyses take a
+`zoom` position, 1 unless given, so measure each.
 To turn a lens end for end use `reverse_system`, never surface by surface: it keeps the light
 cone and proves the result.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
@@ -1127,6 +1131,7 @@ def plot(
     kind: Literal["layout", "ray_fan", "field_curves", "spot", "mtf", "psf"],
     settings: str | None = None,
     max_pixels: int = 1600,
+    zoom: int | None = None,
 ) -> list[Any]:
     """Render a CODE V plot of the current lens and return it as an image.
 
@@ -1138,6 +1143,8 @@ def plot(
     - `mtf`: MTF versus frequency per field
     - `psf`: point spread function, one image per field
 
+    A zoomed lens gives an image or more for each zoom position, or only for `zoom`.
+
     `settings` is optional option sub-commands placed before GO, e.g.
     `MFR 100` for MTF or `NRD 41` for spot, separated by `;`. Each must be a
     command word and plain arguments: no quotes, paths, `!`, parentheses, or
@@ -1146,7 +1153,7 @@ def plot(
     on the long side. The first item is a JSON summary; check its `ok`. No
     images are returned when `ok` is false.
     """
-    result = plots.render(engine, kind, settings, max_pixels)
+    result = plots.render(engine, kind, settings, max_pixels, zoom)
     images = result.pop("images", [])
     result["images"] = [info for _, info in images]
     if not result["ok"]:

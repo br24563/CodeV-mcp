@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from codev_mcp import server
+from codev_mcp import plots, server
 from codev_mcp.engine import CodeVEngine
 from fake_zoom import ZoomCodeV
 from test_parsers import HEADER, _lis_row
@@ -306,6 +306,17 @@ def test_new_fields_take_zoomed_vignetting_along(zoomed):
 def test_a_deleted_surface_gives_its_zoomed_values(zoomed):
     r = server.delete_surface(2)
     assert r["deleted"]["zoomed"] == [GAPS]
+
+
+def test_a_plot_of_one_position_leaves_the_others_in_use(zoomed, monkeypatch):
+    zoomed.fake.values["(POS Z3)"] = 0.0
+    for command in ("POS Z1 NO; POS Z2 YES; POS Z3 NO", "POS Z1 YES; POS Z2 YES; POS Z3 NO"):
+        zoomed.fake.outputs[command] = "Command End:\r\n"
+    r = plots.render(zoomed, "mtf", None, 800, zoom=2)
+    assert r["error_detail"] == "CODE V produced no image."  # the fake draws nothing
+    sent = [c for c in zoomed.fake.commands if c.startswith(("POS", "MTF"))]
+    assert sent == ["POS Z1 NO; POS Z2 YES; POS Z3 NO", "MTF; GO", "POS Z1 YES; POS Z2 YES; POS Z3 NO"]
+    assert "no zoom position 4" in plots.render(zoomed, "mtf", None, 800, zoom=4)["error_detail"]
 
 
 # -- variables and optimization -----------------------------------------------------
