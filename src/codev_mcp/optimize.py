@@ -106,6 +106,12 @@ def _variable_values(ops: Ops, listed: dict) -> dict[str, Any]:
     return out
 
 
+def _names(listed: dict) -> dict[str, str]:
+    """What the values with CODE V's names are, by the label ``_variable_values`` gives them."""
+    return {label: v["name"] for v in listed["variables"] + listed["coupled"] if "name" in v
+            for label in variables_of.value_items(v)}
+
+
 def _erf(ops: Ops) -> dict[str, Any]:
     out = {}
     for key, expr in (("total", "(AUT.ERF ALL)"), ("aberration", "(AUT.ERF ABR)"), ("constraint", "(AUT.ERF CON)")):
@@ -245,8 +251,9 @@ def result(engine: CodeVEngine, listing: str | None = None) -> dict:
         history = _history(text)
         listed = edits.list_variables_in(ops, engine.start_dir)
         after = {"variables": _variable_values(ops, listed), "efl": ops.soft(lambda: ops.eva("(EFL)"))[0]}
+        names = _names(listed)
         changes = {
-            k: {"before": _last["before"]["variables"].get(k), "after": v}
+            k: {"before": _last["before"]["variables"].get(k), "after": v, **({"name": names[k]} if k in names else {})}
             for k, v in after["variables"].items()
         }
         out: dict[str, Any] = {

@@ -24,6 +24,8 @@ import threading
 import time
 from typing import Any
 
+import fake_shapes
+
 FLAT = 1e18
 
 
@@ -51,6 +53,9 @@ class FakeCodeV:
         self.killed = threading.Event()  # set by a test's stand-in for ending the process
         self.outputs: dict[str, str] = {}
         self.sequence: str | None = None  # the lens as commands, which WRL writes; None makes WRL fail
+        self.writes_lens = False  # True: WRL writes the lens as it is, shapes and decenters included
+        self.pickups: list[tuple] = []  # (item, coefficient, surface, source item, its coefficient, its surface, scale)
+        self.tolerances: list[str] = []
         self.values: dict[str, Any] = {}  # extra database items, keyed by upper-case expression
         self.async_text: str | None = None  # listing an AsyncCommand produces
         self._held: list[str] = []  # warnings CODE V hands over only on the next request
@@ -343,7 +348,7 @@ class FakeCodeV:
         return {"Result": 0.0, "Output": [0.0] * 7 + [0.6]}.__getitem__
 
     LENS = ("surfaces", "title", "stop", "field_type", "fx", "fy", "fw", "vig", "wl", "wtw", "ref", "pupil", "values",
-            "mtf", "rms", "outputs", "psf_edge", "ZoomCount")
+            "mtf", "rms", "outputs", "psf_edge", "ZoomCount", "pickups", "tolerances")
 
     def _lens(self) -> dict[str, Any]:
         return copy.deepcopy({k: getattr(self, k) for k in self.LENS})
@@ -379,9 +384,9 @@ class FakeCodeV:
             with open(path, "wb") as fh:
                 fh.write(pickle.dumps(self._lens()) if self.real_files else b"fake lens")
             return "Command End:\r\n"
-        if up.startswith("WRL ") and self.sequence is not None:
+        if up.startswith("WRL ") and (self.sequence is not None or self.writes_lens):
             with open(text.strip()[4:].strip().strip('"'), "w", encoding="utf-8") as fh:
-                fh.write(self.sequence)
+                fh.write(self.sequence if self.sequence is not None else fake_shapes.written(self))
             return "Command End:\r\n"
         if up.startswith("RES "):
             for warning in self.lens_warnings:
@@ -401,6 +406,8 @@ class FakeCodeV:
             if self.metric_warning:
                 self._held.append(self.metric_warning)
             return "Command End:\r\n"
+        if (done := fake_shapes.command(self, up)) is not None:
+            return done
         if self._system_command(up):
             return "Command End:\r\n"
         if up == "LIS" and "LIS" not in self.outputs:

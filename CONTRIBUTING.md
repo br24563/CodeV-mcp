@@ -85,6 +85,7 @@ change before opening a pull request, and say which you ran. All but
 | `snapshot_test` | Saves, wrecks and restores a lens; a restore that does not match its fingerprint is reported |
 | `requirements_test` | The spec sheet on the Cooke triplet, a finite-object lens, a finite zoom, a three-mirror system, an afocal lens and two whose values CODE V doubts: each value against the tool it should agree with; pass, fail and not checked; a comparison of snapshots that leaves the lens, variables and tolerances identical; refusal under another title |
 | `manufacturability_test` | Edge thicknesses on the Cooke triplet against a hand calculation, with user and edge apertures, and against what AUT's minimum edge holds; margins, diameters that grew since a snapshot, the spec sheet's thicknesses; glass swaps on the double Gauss and a zoom lens, with a failed one leaving the lens identical. `--sweep` runs the check on every sample lens (`--sweep 1/2` and `2/2` side by side) and lists what it flags |
+| `asphere_test` | `set_asphere` and `set_decenter` by their physics: a parabolic mirror's axial spot, sags against the surface equations worked out in the script, a 45 degree fold mirror, the signs of the tilts. Every type and kind undone leaves the lens identical, and so does every refusal. `optimize` finds the parabola from a sphere. `--sweep` compares the shapes and decenters of every sample lens with CODE V's database and listing (`--sweep 1/2` and `2/2` side by side) |
 | `plot_test` | Every plot kind, from a deliberately long folder path |
 | `coverage_test` | The core tools on nine sample lenses covering zoom, afocal, finite-object, mirror, aspheric and decentered systems, including glass names, lens notices and the list of variables. `--sweep` runs the read-only tools on every sample lens |
 | `attach_test PID_UI` | Drives an open CODE V window (open, edit, analyse, plot, optimize, snapshot), then checks that detaching leaves it open. Use a window you do not mind being changed |
@@ -167,6 +168,11 @@ The `v*` tag runs `release.yml`:
 - `src/codev_mcp/edits.py`: lens edits with read-back checks
 - `src/codev_mcp/variables.py`: every kind of variable, read from the lens
   written as commands
+- `src/codev_mcp/terms.py`: names of shape and decenter values, such as `r^4`,
+  and where CODE V keeps them
+- `src/codev_mcp/shapes.py`: each surface's asphere and decenter, read from the
+  lens written as commands
+- `src/codev_mcp/shape_edits.py`: `set_asphere` and `set_decenter`
 - `src/codev_mcp/sysdata.py`: fields, wavelengths and aperture
 - `src/codev_mcp/apertures.py`: warnings for user apertures that override the
   aperture specification
