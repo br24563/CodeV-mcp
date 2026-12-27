@@ -25,12 +25,18 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
 from codev_mcp import procs, settings
 from codev_mcp.logs import LOGGER
 from codev_mcp.ownership import CODEV_EXE
+
+
+# The CODE V of each of this server's sessions, by the session's name: a search or ranking has one beside the user's.
+_mine: dict[str, dict[int, int]] = {}
+_lock = threading.Lock()
 
 
 def ledger_dir() -> Path:
@@ -41,10 +47,28 @@ def _entry_path(server_pid: int) -> Path:
     return ledger_dir() / f"{server_pid}.json"
 
 
-def record(codev: dict[int, int]) -> None:
-    """Note the CODE V this server just started, as {pid: creation time}. Never raises."""
+def record(codev: dict[int, int], session: str = "session") -> None:
+    """Note the CODE V this server just started for a session, as {pid: creation time}. Never raises."""
+    with _lock:
+        _mine[session] = dict(codev)
+        _write()
+
+
+def clear(session: str = "session") -> None:
+    """This server stopped that session's CODE V: forget it. Never raises."""
+    with _lock:
+        _mine.pop(session, None)
+        _write()
+
+
+def _write() -> None:
+    """Bring this server's entry in line with ``_mine``."""
+    codev = {pid: created for pids in _mine.values() for pid, created in pids.items()}
     try:
         me = os.getpid()
+        if not codev:
+            _entry_path(me).unlink(missing_ok=True)
+            return
         entry = {
             "server": {"pid": me, "created": procs.creation_time(me)},
             "codev": [{"pid": pid, "created": created} for pid, created in sorted(codev.items())],
@@ -55,14 +79,6 @@ def record(codev: dict[int, int]) -> None:
         half = _entry_path(me).with_suffix(".tmp")
         half.write_text(json.dumps(entry), encoding="utf-8")
         os.replace(half, _entry_path(me))
-    except Exception:
-        pass
-
-
-def clear() -> None:
-    """This server stopped its CODE V: forget it. Never raises."""
-    try:
-        _entry_path(os.getpid()).unlink(missing_ok=True)
     except Exception:
         pass
 

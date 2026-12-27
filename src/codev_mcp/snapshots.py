@@ -13,12 +13,14 @@ snapshots from the old %TEMP% default are copied across the first time.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import math
 import os
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -30,6 +32,18 @@ AUTO_PREFIX = "auto-"
 KEEP_AUTO = 20
 READ_TRIES = 5  # an index another program holds open for a moment (OneDrive, a virus scanner)
 _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$")
+
+
+# A search adds its solutions from its own thread; the index is read, changed and written as one step.
+_index_lock = threading.RLock()
+
+
+def _locked(fn: Callable) -> Callable:
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        with _index_lock:
+            return fn(*args, **kwargs)
+    return run
 
 
 def _dir(engine: CodeVEngine) -> Path:
@@ -191,6 +205,7 @@ def _summary(fp: dict | None) -> dict:
     return {"title": fp["title"], "efl": fp["efl"], "surfaces": len(fp["surfaces"]), "stop": fp["stop"]}
 
 
+@_locked
 def save_in(engine: CodeVEngine, ops: Ops, label: str | None, note: str | None, overwrite: bool) -> dict:
     """Same as ``save_snapshot``, inside an existing COM call (used by the idle timeout)."""
     index = _load_index(engine)
@@ -235,6 +250,22 @@ def save_in(engine: CodeVEngine, ops: Ops, label: str | None, note: str | None, 
     _prune_auto(engine, index)
     _save_index(engine, index)
     return {"label": name, "saved": _summary(fp), "path": str(path)}
+
+
+@_locked
+def adopt(engine: CodeVEngine, label: str, file: Path, fp: dict, note: str) -> None:
+    """Add a lens file from elsewhere as a snapshot, in place of any with that label. The file is copied.
+
+    ``fp`` is its ``fingerprint``, taken with the file open in CODE V.
+    """
+    index = _load_index(engine)
+    existing = _find(index, label)
+    if existing is not None:
+        _drop(engine, index, existing)
+    path = _dir(engine) / f"{label}.len"
+    shutil.copy2(file, path)
+    index[label] = {"file": path.name, "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "note": note, "fingerprint": fp}
+    _save_index(engine, index)
 
 
 def save_snapshot(engine: CodeVEngine, label: str | None, note: str | None, overwrite: bool) -> dict:
@@ -359,6 +390,24 @@ def restore_snapshot(engine: CodeVEngine, label: str) -> dict:
     return engine.with_ops(lambda ops: restore_in(engine, ops, label))
 
 
+def _matching(index: dict[str, dict], pattern: str) -> list[str]:
+    """The labels that begin as ``pattern`` does before its closing ``*``, in order."""
+    start = pattern[:-1].lower()
+    return sorted(k for k in index if k.lower().startswith(start)) if start and "*" not in start else []
+
+
+def expand(engine: CodeVEngine, labels: list[str]) -> list[str]:
+    """Labels, with one that ends in ``*`` standing for every snapshot that begins so. Each once."""
+    index = _load_index(engine)
+    out: list[str] = []
+    for label in labels:
+        found = _matching(index, label) if label.endswith("*") else [_find(index, label) or label]
+        if not found:
+            raise ValueError(f"No snapshot begins with {label[:-1]!r}. There are: {', '.join(sorted(index)) or 'none'}.")
+        out += [k for k in found if k not in out]
+    return out
+
+
 def titles(engine: CodeVEngine, labels: list[str]) -> dict[str, str | None]:
     """Each named snapshot, by its label in the index, and its lens's title (None if the index had lost it)."""
     index = _load_index(engine)
@@ -386,11 +435,21 @@ def list_snapshots(engine: CodeVEngine) -> dict:
     return {"ok": True, "snapshots": rows, "directory": str(_dir(engine))}
 
 
+@_locked
 def delete_snapshot(engine: CodeVEngine, label: str) -> dict:
     try:
         index = _load_index(engine)
     except IndexUnreadable as exc:
         return {"ok": False, "error_detail": str(exc)}
+    if label.endswith("*"):
+        named = _matching(index, label)
+        if not named:
+            return {"ok": False, "error_detail": f"No snapshot is named by {label!r}. A pattern is the beginning of the labels "
+                    "and one * at the end."}
+        for name in named:
+            _drop(engine, index, name)
+        _save_index(engine, index)
+        return {"ok": True, "deleted": named}
     found = _find(index, label)
     if found is None:
         return {"ok": False, "error_detail": f"No snapshot named {label!r}."}

@@ -52,8 +52,8 @@ def machine(monkeypatch, tmp_path):
     monkeypatch.setattr(procs, "terminate_tree", lambda pid, created=None: m.end(
         pid, created or m.running.get(pid, (None,))[0]))
     monkeypatch.setattr(orphans, "reap", lambda: [])
-    monkeypatch.setattr(orphans, "clear", lambda: None)
-    monkeypatch.setattr(orphans, "record", lambda codev: m.recorded.append(set(codev)))
+    monkeypatch.setattr(orphans, "clear", lambda session: None)
+    monkeypatch.setattr(orphans, "record", lambda codev, session: m.recorded.append(set(codev)))
     monkeypatch.setattr(ownership, "_pid_word", lambda cv: cv.pid & 0xFFFF if m.names_process else None)
     monkeypatch.setattr(engine_module.time, "sleep", lambda s: None)
 

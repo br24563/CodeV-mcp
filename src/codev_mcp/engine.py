@@ -185,7 +185,10 @@ class CodeVEngine:
         locator_factory: Callable[[int, type], Any] | None = None,
         call_deadline_s: float = DEFAULT_CALL_DEADLINE_S,
         kill_codev: Callable[[Any, dict[int, int]], None] | None = None,
+        name: str = "session",
     ) -> None:
+        self.name = name  # which of this server's sessions it is, for the ledger (orphans.py)
+        self._ended = False  # end() was called: never start CODE V again
         # com_factory replaces win32com in tests: it is called with the event
         # handler class and returns an object that behaves like CodeV.Application.
         # locator_factory does the same for attaching to an open window: called
@@ -488,7 +491,7 @@ class CodeVEngine:
         self._forget_output()
         self._codev_pids = {}
         if self._com_factory is None:
-            orphans.clear()
+            orphans.clear(self.name)
         try:
             self._kill_codev(cv, pids)
         except Exception:
@@ -498,6 +501,45 @@ class CodeVEngine:
     def _forget_output(self) -> None:
         self._last_output = None
         self._long, self._long_result = False, None
+
+    def beside(self, name: str, start_dir: str) -> "CodeVEngine":
+        """Another session of this server, with a CODE V and a licence seat of its own, that is never released when idle.
+
+        For long work that must neither block the user's session nor touch its lens. Finish with ``stop`` or ``end``.
+        """
+        return CodeVEngine(self.progid, start_dir, None, self._com_factory, None, self.call_deadline_s, self._kill_codev, name)
+
+    def end(self) -> dict:
+        """End this session for good, at once, even in the middle of a command. Can be called from any thread.
+
+        CODE V does not answer while some long commands run (Global Synthesis), not even to stop them.
+        """
+        self._ended = True
+        if self._cv is None and self._starting is None:
+            return {"ok": True, "ended": False}
+        known = self._end_session()
+        self._replace_pool()  # the call it was busy with fails by itself
+        return {"ok": True, "ended": True, **({} if known else {"codev_left_running": NOT_ENDED})}
+
+    def release(self) -> dict:
+        """Free this session's licence seat now, as after idle time: the next call brings the lens back."""
+
+        def fn() -> dict:
+            if self.mode == "attached":
+                return {"ok": False, "released": False, "error_detail": "The attached CODE V window holds its own licence "
+                        "seat, which codev-mcp cannot release."}
+            if self._cv is None:
+                return {"released": True, "snapshot": self._idle_label}
+            if self._cv.IsExecutingCommand:
+                return {"ok": False, "released": False, "error_detail": "A long command is running in the session, so its "
+                        "licence seat was not released."}
+            self._idle_stop(asked=True)
+            if self._cv is not None:
+                return {"ok": False, "released": False, "error_detail": "The session's lens could not be saved, so its "
+                        "licence seat was not released."}
+            return {"released": True, "snapshot": self._idle_label}
+
+        return self._run(fn)
 
     # -- idle timeout ------------------------------------------------------
 
@@ -523,12 +565,12 @@ class CodeVEngine:
                                 "restore_snapshot, or use open_lens.",
                     }
 
-    def _idle_stop(self) -> None:
-        """Runs on the COM thread, so it cannot overlap a tool call."""
+    def _idle_stop(self, asked: bool = False) -> None:
+        """Runs on the COM thread, so it cannot overlap a tool call. ``asked``: release now, however short the idle time."""
         if self.mode == "attached":
             return  # the seat belongs to the user's window, not to this server
         idle = time.monotonic() - self._last_activity
-        if self._cv is None or self.idle_seconds is None or idle < self.idle_seconds:
+        if self._cv is None or not asked and (self.idle_seconds is None or idle < self.idle_seconds):
             return
         try:
             if self._cv.IsExecutingCommand:
@@ -554,13 +596,14 @@ class CodeVEngine:
             self._last_output = None
             self._codev_pids = {}
             if self._com_factory is None:
-                orphans.clear()
+                orphans.clear(self.name)
         self._idle_label = label
         LOGGER.info("CODE V stopped after %.1f minutes idle; snapshot %s", idle / 60.0, label)
         self.last_idle_stop = {
             "at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "idle_minutes": round(idle / 60.0, 1),
             "snapshot": label,
+            **({"asked": True} if asked else {}),
         }
         self._log.drain()
 
@@ -592,6 +635,8 @@ class CodeVEngine:
         """Start CODE V if needed. Call only from the COM thread."""
         if self._cv is not None:
             return
+        if self._ended:
+            raise RuntimeError("This CODE V session has been ended.")
         if self.mode == "attached":
             # Never start a hidden session behind the user's back while they
             # expect their window to be driven.
@@ -633,7 +678,7 @@ class CodeVEngine:
             starting["cv"] = cv
             self._codev_pids = pids
             if pids:
-                orphans.record(pids)
+                orphans.record(pids, self.name)
             # CODE V checks the folder here, before StartCodeV.
             cv.StartingDirectory = self.start_dir
             # Default is 256 KB; a full LIS of a large lens can exceed it.
@@ -656,7 +701,7 @@ class CodeVEngine:
                 raise RuntimeError(START_GIVEN_UP)
             if self._com_factory is None and pids != noted:
                 self._codev_pids = pids
-                orphans.record(pids)
+                orphans.record(pids, self.name)
         except Exception as exc:
             LOGGER.warning("CODE V failed to start: %s", clip(_describe(exc)))
             self._abandon_start(cv, pids)
@@ -664,7 +709,7 @@ class CodeVEngine:
                 self._starting = None
                 self._codev_pids = {}
                 if self._com_factory is None:
-                    orphans.clear()
+                    orphans.clear(self.name)
             raise
         self._cv, self._starting = cv, None
         LOGGER.info("CODE V started (%s); processes %s", clip(getattr(cv, "CodeVVersion", "?")),
@@ -685,9 +730,10 @@ class CodeVEngine:
             # Not raised by the call that is starting CODE V, even one that reports all of its own.
             self._restart_notices = self._new_lens_notices(self._log.take_lens_notices())
             self._notice = {
-                "event": "CODE V was stopped after "
-                f"{self.last_idle_stop['idle_minutes'] if self.last_idle_stop else '?'} minutes idle "
-                "to free the licence seat, and started again for this call.",
+                "event": "CODE V was stopped "
+                + ("as asked" if (self.last_idle_stop or {}).get("asked") else
+                   f"after {self.last_idle_stop['idle_minutes'] if self.last_idle_stop else '?'} minutes idle")
+                + " to free the licence seat, and started again for this call.",
                 "lens": f"Restored from snapshot {label!r}." if ok else
                 f"Could not restore snapshot {label!r}; the lens is not the one you had. "
                 "Use restore_snapshot or open_lens.",
@@ -749,7 +795,7 @@ class CodeVEngine:
                 self._codev_pids = {}
                 self._forget_output()
                 if self._com_factory is None:
-                    orphans.clear()
+                    orphans.clear(self.name)
                 LOGGER.info("CODE V stopped")
             return {"stopped": True}
 
