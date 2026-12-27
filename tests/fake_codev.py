@@ -414,7 +414,7 @@ class FakeCodeV:
             return "Command End:\r\n"
         if up.startswith("WRL ") and (self.sequence is not None or self.writes_lens):
             with open(text.strip()[4:].strip().strip('"'), "w", encoding="utf-8") as fh:
-                fh.write(self.sequence if self.sequence is not None else fake_shapes.written(self))
+                fh.write(self.sequence if self.sequence is not None else self._write())
             return "Command End:\r\n"
         if up.startswith("RES "):
             for warning in self.lens_warnings:
@@ -450,6 +450,9 @@ class FakeCodeV:
             return "Command End:\r\n"
         self._events.OnCodeVError("Error: Invalid command")
         return "Error: Invalid command\r\nCommand End:\r\n"
+
+    def _write(self) -> str:
+        return fake_shapes.written(self)
 
     def _enter_glass(self, surface: dict, text: str) -> str:
         name, _, cat = text.partition("_")

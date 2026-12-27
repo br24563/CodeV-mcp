@@ -104,6 +104,8 @@ SCRIPT = [
     ("replace_glass", {"new": "HF1", "surfaces": [1]}, True),
     ("set_asphere", {"surface": 1}, False),  # nothing to change
     ("set_decenter", {"surface": 1, "tilt_alpha": 5}, False),  # the fake cannot write its lens here
+    ("set_zoom", {}, False),  # nothing to change
+    ("set_zoom", {"positions": 2}, False),  # the fake cannot write its lens here
     ("check_manufacturability", {"min_edge": -1}, False),
     ("check_manufacturability", {}, True),
     ("set_variables", {"changes": []}, False),
