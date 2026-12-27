@@ -2,7 +2,7 @@
 
     .venv\\Scripts\\python.exe scripts\\requirements_test.py
 
-Records requirements on six sample lenses, checks them, and compares each value
+Records requirements on the Cooke triplet and six other sample lenses, checks them, and compares each value
 with the tool or database item it should agree with. Takes a CODE V licence
 seat for about a minute, most of it CODE V starting.
 """
@@ -142,6 +142,7 @@ def triplet(tmp: Path) -> None:
 
 
 def other_lenses() -> None:
+    before = len(server.list_requirements()["spec_sheets"])
     server.open_lens("cv_lens:ballcouple")
     record({"quantity": "magnification", "target": 1, "tolerance": 0.01}, {"quantity": "na", "min": 0.14},
            {"quantity": "rms_wavefront", "max": 5}, {"quantity": "distortion", "max": 1})
@@ -199,7 +200,7 @@ def other_lenses() -> None:
     r = server.set_requirements([server.Requirement(quantity="efl", min=1)])
     check("a new lens needs a title first", not r["ok"] and "title" in r["error_detail"], r)
     listed = server.list_requirements()
-    check("every lens keeps its own sheet", len(listed["spec_sheets"]) == 8, listed)
+    check("every lens keeps its own sheet", len(listed["spec_sheets"]) == before + 6, listed)
 
 
 def main() -> int:

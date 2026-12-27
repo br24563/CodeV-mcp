@@ -74,6 +74,8 @@ class _Lens:
             said = [" ".join(w.split()) for w in warnings]
             reasons = [" ".join(e.split()) for e in errors] or [
                 "CODE V doubts this value: " + w.removeprefix("Warning: ") for w in said if _doubted(w, key)]
+            # An error in a database item is there twice: as CODE V gave it, and with the item it is about.
+            reasons = [r for r in reasons if not any(r != other and r in other for other in reasons)]
             # Where the reason for having no value says it already, a warning would only repeat it.
             declined = isinstance(value, dict) and value.get("not_applicable")
             self.warnings += [w for w in said if not declined and not _DOUBTS.search(w)

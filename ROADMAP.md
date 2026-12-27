@@ -181,7 +181,7 @@ track of the requirements, catching what was missed and doing the repetitive
 comparisons. The first two items do that on every project; the next three
 widen the range of lenses. In this order, one at a time:
 
-- [ ] **Spec sheet.** Record a lens's requirements once (first-order data,
+- [x] **Spec sheet.** Record a lens's requirements once (first-order data,
   image quality per field, distortion, packaging), check any version of the
   lens against them with pass or fail and the margin, and compare snapshots.
 - [ ] **Manufacturability check.** Edge and centre thickness, sag at the clear

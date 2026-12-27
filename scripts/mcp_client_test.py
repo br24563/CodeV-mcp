@@ -86,6 +86,17 @@ async def main() -> int:
             ok &= (await call("get_rms_spot", fields=[9]))["ok"] is False
             ok &= (await call("get_mtf", frequencies=[], fields=[1]))["ok"] is False
 
+            # Requirements through the protocol. The title keeps them off any lens in the real data folder.
+            ok &= (await call("run_command", command="tit 'codev-mcp client test'"))["ok"]
+            rq = await call("set_requirements", requirements=[
+                {"quantity": "efl", "target": 50, "tolerance": 0.5}, {"quantity": "distortion", "max": 1}])
+            ok &= rq["ok"] and len(rq["requirements"]) == 2
+            cr = await call("check_requirements")
+            ok &= cr["verdict"] == "fail" and [x["status"] for x in cr["requirements"]] == ["pass", "fail"]
+            ok &= (await call("compare_versions", snapshots=[]))["ok"] is False  # only one version
+            rq = await call("set_requirements", remove=["efl", "distortion"])
+            ok &= rq["ok"] and rq["requirements"] == []
+
             # Edit tools through the protocol, including the typed changes list.
             ed = await call("set_surface", surface=2, thickness=5.4)
             ok &= ed["ok"] and ed["after"]["thickness"] == 5.4
