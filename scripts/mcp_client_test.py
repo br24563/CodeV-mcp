@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -20,13 +21,13 @@ def payload(result) -> dict:
     return json.loads(result.content[0].text)
 
 
-async def main() -> int:
+async def main(work: str) -> int:
     # Pass the full environment: the SDK's default is a trimmed one, which drops
     # the licence-server variable CODE V needs. The manual and glass tools are
     # off by default; this script is not an AI client, so it turns them on.
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "codev_mcp"],
-        env={**os.environ, "CODEV_REFERENCE_TOOLS": "true"},
+        env={**os.environ, "CODEV_REFERENCE_TOOLS": "true", "CODEV_START_DIR": work},  # not the user's snapshots and searches
     )
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
@@ -163,6 +164,23 @@ async def main() -> int:
             bad = await session.call_tool("plot", {"kind": "spot", "settings": "NOTACOMMAND"})
             ok &= [c.type for c in bad.content] == ["text"] and not json.loads(bad.content[0].text)["ok"]
 
+            # A short global search beside the session, and the ranking of what it found.
+            gs = await call("global_search", minutes=0.2, constraints=[{"quantity": "EFL", "equals": 50}],
+                            thickness_limits={"min_edge": 1, "min_center": 1}, keep=2)
+            ok &= gs["ok"] and gs["state"] == "searching"
+            for _ in range(15):
+                gs = await call("get_global_search_result", wait_s=20)
+                if not gs.get("executing"):
+                    break
+            ok &= gs["ok"] and gs["solutions"][0]["label"] == "search-1-01" and len(gs["solutions"]) <= 2
+            rank = {"snapshots": ["search-1-*"], "include_current": True, "tolerance_sizes": {"DLT": 0.02},
+                    "measures": [{"quantity": "rms_spot_diameter"}]}
+            rv = await call("rank_versions", **rank)
+            while rv.get("executing"):
+                rv = await call("rank_versions", **rank)
+            ok &= rv["ok"] and len(rv["versions"]) == len(gs["solutions"]) + 1 and rv["tolerances"]["sizes"]["DLT"] == 0.02
+            ok &= (await call("delete_snapshot", label="search-1-*"))["search_files_deleted"]
+
             # The automatic snapshot undoes the optimization, verified.
             ok &= (await call("evaluate", expression="(THI S2)"))["value"] != pre  # AUT moved it
             undo = await call("restore_snapshot", label=long["snapshot"])
@@ -175,4 +193,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with tempfile.TemporaryDirectory(prefix="codev-client-", ignore_cleanup_errors=True) as folder:
+        raise SystemExit(asyncio.run(main(folder)))

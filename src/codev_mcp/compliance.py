@@ -385,6 +385,43 @@ def _changes(entry: dict[str, Any], now: dict[str, Any]) -> list[str]:
     return out
 
 
+def _measured(lens: _Lens, entry: dict[str, Any]) -> tuple[list[tuple[float, dict, dict]], list[dict]]:
+    """Every reading as (value, place, extra), and the places that could not be measured, each with its reason."""
+    kind = QUANTITIES[entry["quantity"]]
+    zoomed = lens.now["zooms"] > 1
+    fields = (entry.get("fields") or range(1, len(lens.now["fields"]) + 1)) if kind.per_field else [None]
+    found, missing = [], []
+    for z in entry.get("zooms") or lens.zooms:
+        for f in fields:
+            place = {**({"zoom": z} if zoomed else {}), **({"field": f} if f else {})}
+            try:
+                readings = MEASURES[entry["quantity"]](lens, entry, z, f)
+            except NotMeasured as exc:
+                missing.append({**place, "reason": str(exc)})
+                readings = exc.readings
+            found += [(value, {**place, **where}, extra) for value, where, extra in readings]
+    if len(missing) > 1 and not found and len({m["reason"] for m in missing}) == 1:
+        missing = [{"reason": missing[0]["reason"]}]  # nothing to do with the field or zoom position
+    return found, missing
+
+
+def measure(ops: Ops, wanted: list[dict[str, Any]], copy: Path) -> dict[str, Any]:
+    """The readings of quantities without limits, as (id, readings, missing) in ``rows``, for a ranking (ranking.py).
+
+    Each of ``wanted`` is as in ``set_requirements``, without limits. What the lens has no such field for is missing too.
+    """
+    lens = _Lens(ops, copy)
+    rows = []
+    for given in wanted:
+        try:
+            entry = requirements.entry_from({**given, "max": 1.0}, lens.now)  # a limit has to be there, and is not looked at
+        except ValueError as exc:
+            rows.append((given["quantity"], [], [{"reason": str(exc)}]))
+            continue
+        rows.append((entry["id"], *_measured(lens, entry)))
+    return {"rows": rows, "warnings": list(dict.fromkeys(lens.warnings))}
+
+
 def _judge_entry(lens: _Lens, entry: dict[str, Any]) -> dict[str, Any]:
     name = entry["quantity"]
     row: dict[str, Any] = {"id": entry["id"], "quantity": name, "limit": requirements.limit_text(entry)}
@@ -395,22 +432,10 @@ def _judge_entry(lens: _Lens, entry: dict[str, Any]) -> dict[str, Any]:
         return _unchecked(row, f"this version of codev-mcp cannot measure {name!r}")
     if reason := _out_of_date(entry, lens.now):
         return _unchecked(row, reason)
-    zoomed = lens.now["zooms"] > 1
-    fields = (entry.get("fields") or range(1, len(lens.now["fields"]) + 1)) if kind.per_field else [None]
-    judged, missing = [], []
-    for z in entry.get("zooms") or lens.zooms:
-        for f in fields:
-            place = {**({"zoom": z} if zoomed else {}), **({"field": f} if f else {})}
-            try:
-                readings = MEASURES[name](lens, entry, z, f)
-            except NotMeasured as exc:
-                missing.append({**place, "reason": str(exc)})
-                readings = exc.readings
-            judged += [(*judge(entry, value), value, {**place, **where}, extra) for value, where, extra in readings]
+    found, missing = _measured(lens, entry)
+    judged = [(*judge(entry, value), value, where, extra) for value, where, extra in found]
     met, margin, value, where, extra = min(judged, key=lambda j: j[:2], default=(True, 0.0, 0.0, {}, {}))
     if met and missing:
-        if len(missing) > 1 and not judged and len({m["reason"] for m in missing}) == 1:
-            missing = [{"reason": missing[0]["reason"]}]  # nothing to do with the field or zoom position
         return {**row, "status": "not_checked", "not_checked": missing}
     row.update(status="pass" if met else "fail", value=value, margin=float(f"{margin:.6g}"), **extra)
     if where:
@@ -431,7 +456,7 @@ def _verdict(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"verdict": "fail" if counts["fail"] else "incomplete" if counts["not_checked"] else "pass", "counts": counts}
 
 
-def _examine(ops: Ops, sheet: dict[str, Any], copy: Path) -> dict[str, Any]:
+def examine(ops: Ops, sheet: dict[str, Any], copy: Path) -> dict[str, Any]:
     """The lens in the session against a spec sheet, with what there is to say about it in ``remarks``."""
     lens = _Lens(ops, copy)
     entries = sheet["requirements"]
@@ -462,7 +487,7 @@ def check(engine: CodeVEngine, lens: str | None = None) -> dict:
         except SheetError as exc:
             return {"ok": False, "error_detail": str(exc)}
         try:
-            out = _examine(ops, sheet, copy)
+            out = examine(ops, sheet, copy)
         except LensChanged as exc:
             return exc.result
         for text in out.pop("remarks"):
@@ -505,7 +530,7 @@ def compare(engine: CodeVEngine, labels: list[str], include_current: bool = True
 
     def examine_current(ops: Ops) -> dict:
         try:
-            return _examine(ops, sheet, copy)
+            return examine(ops, sheet, copy)
         except LensChanged as exc:
             return exc.result
 
@@ -527,7 +552,7 @@ def _examine_version(ops: Ops, sheet: dict[str, Any], copy: Path, strict: bool) 
     title = requirements.title_of(ops)
     if strict and title != sheet["lens"]:  # not known before: the snapshot index had lost it
         return {"failed": f"the snapshot holds a lens titled {title!r}, not {sheet['lens']!r}"}
-    return _examine(ops, sheet, copy)
+    return examine(ops, sheet, copy)
 
 
 def _failed_version(sheet: dict[str, Any], reason: str) -> dict[str, Any]:

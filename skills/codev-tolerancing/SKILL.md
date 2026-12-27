@@ -26,4 +26,5 @@ The goal is a tolerance budget the user can hand to a manufacturer, with a predi
 - In inverse mode, `budget` lists every tolerance: the size TOR chose, the lens's value, the worst change, and `limited` where the size sits at a limit. Its `entry` items go straight into `set_tolerances`.
 - `worst_field` is the field with the poorest value with tolerances, the one a threshold fails on first.
 - Monte Carlo takes roughly half a second per trial for a triplet; if `monte_carlo` returns `executing`, call `get_monte_carlo_result`.
+- To choose between designs rather than tolerance one, `rank_versions` runs this analysis on several snapshots with the same tolerances.
 - TOR's probable change assumes a Gaussian distribution; Monte Carlo is the check on it. Report both when they disagree.

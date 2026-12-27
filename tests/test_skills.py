@@ -108,12 +108,12 @@ def test_named_skills_exist(path):
 
 
 @pytest.mark.parametrize("path", SKILL_FILES, ids=lambda p: p.parent.name)
-def test_tool_names_are_real_tools(path, tools):
-    """A name shaped like a tool (it starts with a tool's verb) must be a tool."""
+def test_tool_names_are_real_tools(path, tools, schema_words):
+    """A name shaped like a tool (it starts with a tool's verb) must be a tool, or an argument such as `tolerance_sizes`."""
     verbs = {name.split("_")[0] for name in tools if "_" in name}
     for token in _backticked(path.read_text(encoding="utf-8")):
         if re.fullmatch(r"[a-z]+_[a-z0-9_]+", token) and token.split("_")[0] in verbs:
-            assert token in tools, f"{path.parent.name} names a tool the server does not have: {token}"
+            assert token in tools or token in schema_words, f"{path.parent.name} names a tool the server does not have: {token}"
 
 
 @pytest.mark.parametrize("path", SKILL_FILES, ids=lambda p: p.parent.name)

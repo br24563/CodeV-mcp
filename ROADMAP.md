@@ -194,7 +194,7 @@ widen the range of lenses. In this order, one at a time:
   with its aperture kept (#17).
 - [x] **Zoom and multi-configuration editing**: positions, a value per position,
   and optimization with a target, weight and variables for each.
-- [ ] **Global search**, run unattended, with the candidates ranked by their
+- [x] **Global search**, run unattended, with the candidates ranked by their
   as-built performance as well as the nominal one.
 - [ ] **Handoff to manufacturing**: test-plate fitting, vendor catalog lenses
   (#15), and a report with the prescription, tolerances and yield.

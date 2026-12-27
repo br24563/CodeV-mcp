@@ -96,7 +96,7 @@ class SearchCodeV(FakeCodeV):
         elif up.startswith("DEF TOL"):
             self.sizes = {(kind, 1): size for kind, size in self.defaults.items()}
         elif up.startswith("CMP "):
-            self.compensators = [up[4:]]
+            self.compensators = [" ".join(up.split()[1:3])]
         elif up.startswith("TLI"):
             rows = [f"   {i} {kind} S{s}                        {size:.7f} v" for i, ((kind, s), size) in enumerate(self.sizes.items(), 1)]
             comp = [f"   1 {c}                        0.5000000 v" for c in self.compensators]
