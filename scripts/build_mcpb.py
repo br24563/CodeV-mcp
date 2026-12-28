@@ -88,7 +88,7 @@ and Monte Carlo, and plot.
 Windows only. Needs CODE V installed with its COM server registered. Any tool \
 that needs CODE V takes a licence seat, released after the idle timeout.
 
-Searching your CODE V manual and glass catalogs is off by default: it sends their \
+Searching your CODE V manual, glass and vendor lens catalogs is off by default: it sends their \
 text to Claude, which Keysight's CODE V licence (EULA section 4.4) may not allow. \
 Turn on the "Manual and glass tools" setting only if your licence permits it, then \
 ask Claude to build the reference data (a few minutes, no licence). Ask Claude to \
@@ -180,14 +180,14 @@ def manifest(version: str, tools: list[dict]) -> dict:
             "codev_dir": {
                 "type": "directory",
                 "title": "CODE V install folder",
-                "description": "Used only to build the reference data. Leave blank to find it from CODE V's COM "
+                "description": "Where the reference data and the vendor catalogs are read from. Leave blank to find it from CODE V's COM "
                                "registration.",
                 "required": False,
             },
             "reference_tools": {
                 "type": "boolean",
                 "title": "Manual and glass tools",
-                "description": "Off by default. Sends CODE V's manual and glass catalog data to Claude, which "
+                "description": "Off by default. Sends CODE V's manual and glass, vendor lens and test-plate catalog data to Claude, which "
                                "Keysight's CODE V licence (EULA section 4.4) may not allow. Turn on only if your "
                                "licence permits it.",
                 "default": False,

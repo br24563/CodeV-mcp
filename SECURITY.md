@@ -13,7 +13,7 @@ Synopsys. CODE V is a trademark of its owner.
 
 | Area | Tools | Notes |
 | --- | --- | --- |
-| The lens in the CODE V session | `set_surface`, `set_variables`, `insert_surface`, `delete_surface`, `set_stop`, `set_fields`, `set_wavelengths`, `set_aperture`, `set_tolerances`, `delete_tolerances`, `optimize`, `open_lens`, `restore_snapshot` | Each typed edit is read back from CODE V, and an edit that did not stick is reported as a failure. `optimize` and `start_long_command` take a snapshot first, so you can undo them. |
+| The lens in the CODE V session | `set_surface`, `set_variables`, `insert_surface`, `delete_surface`, `set_stop`, `set_fields`, `set_wavelengths`, `set_aperture`, `set_tolerances`, `delete_tolerances`, `optimize`, `fit_test_plates`, `insert_catalog_lens`, `open_lens`, `restore_snapshot` | Each typed edit is read back from CODE V, and an edit that did not stick is reported as a failure. `optimize` and `start_long_command` take a snapshot first, so you can undo them. |
 | Any CODE V command | `run_command`, `start_long_command`, `stop_long_command` | These run CODE V command-line text as given. CODE V commands can read and write files and run macros, so these tools can do anything CODE V can do on your account. |
 | Files on disk | `save_lens` (writes a `.len` file to any path you can write, overwriting it), `save_snapshot`, `delete_snapshot`, `plot`, `set_requirements` (the lens's spec sheet), `build_reference_data` (rebuilds `reference.db`) | Apart from `save_lens`, these write only in the data folder (`%USERPROFILE%\codev-mcp` by default). |
 | Comparing versions | `compare_versions` | Opens each snapshot in the session in turn. The lens you had, with its variables and tolerances, is put back and verified after each one. |
@@ -21,7 +21,7 @@ Synopsys. CODE V is a trademark of its owner.
 | The CODE V session | `start_session`, `stop_session`, `attach_to_window`, `detach_from_window` | Attaching drives a CODE V window you have open, on its current lens. You see every change in that window. Detaching leaves the window open. |
 
 The rest of the tools (`evaluate`, the analyses, `check_requirements`, `tolerance_analysis`, the
-manual and glass lookups, `list_*`, `get_*`, `session_status`, `diagnose`) only read. They are
+manual, glass and catalog lens lookups, `list_*`, `get_*`, `session_status`, `diagnose`) only read. They are
 marked read-only in their MCP annotations. The tools that can overwrite or
 discard work are marked destructive.
 
@@ -102,6 +102,11 @@ send it. That includes:
 - CODE V's listing output;
 - text of manual pages that `read_manual_page` returns;
 - file paths you or Claude pass to the tools.
+
+`fit_test_plates` reads the list you name and sends Claude the radii and names of
+the plates it used, and CODE V only the radii. The vendor lens catalogs and
+test-plate lists that ship with CODE V are read from your install, where they
+stay, and only while the manual and glass tools setting is on.
 
 Nothing else is sent anywhere. The reference data (the indexed CODE V help
 and glass catalogs) is built from your own install. It stays in the data

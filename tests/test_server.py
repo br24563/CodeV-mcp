@@ -11,13 +11,13 @@ READ_ONLY = {
     "get_rms_spot", "get_wavefront_error", "get_field_aberrations", "get_mtf", "get_mtf_through_focus", "reference_status",
     "search_manual", "read_manual_page", "lookup_glass", "search_glass", "list_snapshots",
     "poll_long_command", "get_optimization_result", "get_system_data", "tolerance_analysis",
-    "list_tolerances", "diagnose", "list_requirements", "check_requirements", "rank_versions",
+    "list_tolerances", "diagnose", "list_requirements", "check_requirements", "rank_versions", "find_catalog_lens",
 }
 DESTRUCTIVE = {
     "run_command", "open_lens", "save_lens", "stop_session", "set_surface", "set_variables",
     "delete_surface", "set_stop", "restore_snapshot", "delete_snapshot", "start_long_command", "optimize",
     "set_fields", "set_wavelengths", "set_aperture", "set_tolerances", "delete_tolerances", "set_requirements",
-    "replace_glass", "set_asphere", "set_decenter", "reverse_system", "set_zoom",
+    "replace_glass", "set_asphere", "set_decenter", "reverse_system", "set_zoom", "fit_test_plates",
 }
 
 
@@ -28,7 +28,7 @@ def tools():
 
 
 def test_tool_count(tools):
-    assert len(tools) == 63
+    assert len(tools) == 66
 
 
 def test_every_tool_is_annotated(tools):

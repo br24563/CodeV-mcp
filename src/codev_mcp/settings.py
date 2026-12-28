@@ -5,8 +5,8 @@ passes the same four user settings:
 
 - ``CODEV_IDLE_MINUTES``  idle timeout before CODE V is stopped (default 20, 0 = off)
 - ``CODEV_MCP_DATA``      data folder (default ``%USERPROFILE%\\codev-mcp``)
-- ``CODEV_DIR``           CODE V install folder, used only to build the reference data
-- ``CODEV_REFERENCE_TOOLS`` turn on the manual and glass tools (default off; EULA §4.4)
+- ``CODEV_DIR``           CODE V install folder, where the reference data and vendor catalogs are read from
+- ``CODEV_REFERENCE_TOOLS`` turn on the manual, glass and vendor catalog tools (default off; EULA §4.4)
 
 and two advanced ones, ``CODEV_PROGID`` and ``CODEV_START_DIR``. The Desktop
 Extension also sets ``CODEV_REQUIRE_APPROVAL`` (see ``server._ask_meta``).
@@ -103,7 +103,7 @@ def _on(name: str) -> bool:
 
 
 def reference_tools() -> bool:
-    """CODEV_REFERENCE_TOOLS: the manual and glass tools are on (default off).
+    """CODEV_REFERENCE_TOOLS: the tools that read what ships with CODE V are on (default off).
 
     Keysight's EULA (§4.4) bars using CODE V's documentation and data as
     prompt input to generative AI, and these tools send exactly that, so the

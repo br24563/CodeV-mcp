@@ -29,13 +29,13 @@
     "codev_dir": {
       "type": "directory",
       "title": "CODE V install folder",
-      "description": "Used only to build the reference data. Leave blank to find it from CODE V's COM registration.",
+      "description": "Where the reference data and the vendor catalogs are read from. Leave blank to find it from CODE V's COM registration.",
       "required": false
     },
     "reference_tools": {
       "type": "boolean",
       "title": "Manual and glass tools",
-      "description": "Off by default. Sends CODE V's manual and glass catalog data to Claude, which Keysight's CODE V licence (EULA section 4.4) may not allow. Turn on only if your licence permits it.",
+      "description": "Off by default. Sends CODE V's manual and glass, vendor lens and test-plate catalog data to Claude, which Keysight's CODE V licence (EULA section 4.4) may not allow. Turn on only if your licence permits it.",
       "default": false,
       "required": false
     }

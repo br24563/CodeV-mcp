@@ -94,6 +94,16 @@ described in the README's Support section.
   not be ranked is listed with the reason.
 - `delete_snapshot` takes a label ending in `*` for all that begin so.
 - `session_status` names a global search that is running.
+- **Test plates.** `fit_test_plates` fits the lens's radii to your shop's list of
+  test plates with CODE V's own option, optimizing the rest in between under your
+  constraints. Every radius is read back on its plate, with the performance and the
+  requirements before and after. Aspheres, zoomed, coupled and solved radii are left
+  alone with the reason, and a lens worse than you allow is put back.
+- **Off-the-shelf lenses.** `find_catalog_lens` looks up a part, or searches near a
+  focal length and diameter, in the vendor catalogs that ship with CODE V.
+  `insert_catalog_lens` puts it in the lens, either way round, with its clear and
+  edge apertures (#15). Both, and the test-plate lists that ship with CODE V, are
+  off unless you turn on the manual and glass tools setting.
 
 ### Changed
 

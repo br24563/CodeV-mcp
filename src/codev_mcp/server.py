@@ -21,9 +21,9 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo, orphans, plots,
-                       ranking, reference, requirements as spec_sheets, reverse, search, settings, shape_edits, shapes, snapshots, support, sysdata,
-                       toldata, variables, zoom_edits, zooms as zoom_positions)
+from codev_mcp import (analyses, build_data, catalog_lenses, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo,
+                       orphans, plots, ranking, reference, requirements as spec_sheets, reverse, search, settings, shape_edits, shapes,
+                       snapshots, support, sysdata, testplates, toldata, variables, zoom_edits, zooms as zoom_positions)
 from codev_mcp import tolerance as tolerancing
 from codev_mcp import optimize as optimizer
 from codev_mcp.engine import CodeVEngine, collect_notices, gave_up
@@ -61,6 +61,9 @@ Zoom lenses and other configurations: `get_system_data` lists what differs betwe
 positions, and `set_zoom` changes it, one position or all. The other edit tools refuse a zoomed
 value; do not get round that with `run_command`, which sets every position without a word. The analyses take a
 `zoom` position, 1 unless given, so measure each.
+To put every radius on a shop's test plates use `fit_test_plates` after `optimize`, with the same
+constraints. Off-the-shelf lenses: `find_catalog_lens`, then `insert_catalog_lens`; say which way round
+it went in, and that catalog data can be out of date and availability was not checked.
 To turn a lens end for end use `reverse_system`, never surface by surface: it keeps the light
 cone and proves the result.
 Take a `save_snapshot` before risky changes; long commands snapshot automatically.
@@ -101,7 +104,8 @@ result carries `session_notice`, read it.
 If something does not work (CODE V will not start, files go missing), call
 `diagnose`; for a bug report, `export_support_bundle` zips the server's log and
 a diagnosis for the user to send. The manual and glass tools (`search_manual`, `read_manual_page`,
-`lookup_glass`, `search_glass`, `build_reference_data`) are off unless the user
+`lookup_glass`, `search_glass`, `build_reference_data`), the vendor catalogs (`find_catalog_lens`,
+`insert_catalog_lens`) and CODE V's own test-plate lists are off unless the user
 turns on the CODEV_REFERENCE_TOOLS setting; while off they say so, and the
 choice is the user's under their CODE V licence. When on, if they say the
 reference data is not built, `build_reference_data` builds it in a few
@@ -1176,17 +1180,17 @@ def plot(
 # -- reference (no engine, no licence) ---------------------------------------
 
 REFERENCE_OFF = (
-    "The manual and glass tools are off. Keysight's CODE V licence (EULA §4.4) bars using CODE V's "
+    "{what} are off. Keysight's CODE V licence (EULA §4.4) bars using CODE V's "
     "documentation and data as prompt input to generative AI, and these tools send exactly that, so "
     "codev-mcp leaves them off unless the user turns on the 'Manual and glass tools' setting "
     "(CODEV_REFERENCE_TOOLS). Whether to turn it on is the user's decision under their own CODE V licence."
 )
 
 
-def _reference_off() -> dict[str, Any] | None:
+def _reference_off(what: str = "The manual and glass tools") -> dict[str, Any] | None:
     if settings.reference_tools():
         return None
-    return {"ok": False, "error_detail": REFERENCE_OFF, "setting": "CODEV_REFERENCE_TOOLS"}
+    return {"ok": False, "error_detail": REFERENCE_OFF.format(what=what[0].upper() + what[1:]), "setting": "CODEV_REFERENCE_TOOLS"}
 
 
 
@@ -1351,6 +1355,56 @@ def search_glass(
     )
 
 
+@mcp.tool(annotations=_read_only())
+def find_catalog_lens(
+    part: str | None = None,
+    vendor: str | None = None,
+    efl: float | None = None,
+    diameter: float | None = None,
+    form: Literal["plano-convex", "biconvex", "plano-concave", "biconcave", "meniscus", "cemented", "aspheric", "cylindrical", "other"]
+    | None = None,
+    tolerance_percent: float = 10.0,
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Look up an off-the-shelf lens by part number, or search the vendor catalogs near a specification.
+
+    With `part`: its prescription (radii, thicknesses, glasses, clear and edge
+    semi-diameters), focal length and diameter, in mm. Without: parts whose
+    `efl` and `diameter` (mm) are within `tolerance_percent`, nearest first,
+    narrowed by `form` ("cemented" is a doublet or triplet) and `vendor`, a name
+    such as Edmund or Thorlabs, or CODE V's two letters. Works without a CODE V
+    session. The catalogs ship with CODE V: they can be out of date, and
+    availability is not checked, which you must pass on to the user.
+    """
+    if off := _reference_off("the vendor catalog tools"):
+        return off
+    return catalog_lenses.find(reference.find_install_dir(), part, vendor, form, efl, diameter, tolerance_percent, limit)
+
+
+@mcp.tool(annotations=_changes(destructive=False, idempotent=False))
+def insert_catalog_lens(
+    part: str,
+    at: int,
+    vendor: str | None = None,
+    reversed: bool = False,
+    space_before: float | None = None,
+    space_after: float | None = None,
+) -> dict[str, Any]:
+    """Insert an off-the-shelf lens from the vendor catalogs before surface `at`, confirmed by read-back; all or nothing.
+
+    It keeps the part's clear and edge apertures, so drawings and vignetting are
+    of its real size. `reversed` turns it end for end; `orientation` in the result
+    says which side faces the object: tell the user, since it matters for an
+    achromat. `space_before` is the distance from surface `at` - 1 to the lens
+    (needed before the image surface), `space_after` the one behind it, in lens
+    units. A paraxial image solve is kept. Name the `vendor` if two have the
+    number. Look the part up with `find_catalog_lens` first.
+    """
+    if off := _reference_off("the vendor catalog tools"):
+        return off
+    return catalog_lenses.insert(engine, reference.find_install_dir(), part, at, vendor, reversed, space_before, space_after)
+
+
 # -- optimization -------------------------------------------------------------
 
 
@@ -1417,6 +1471,66 @@ def optimize(
         field_weights=field_weights, error_function=error_function, cycles=cycles,
         release_solves=release_solves, min_improvement=min_improvement, zoom_weights=zoom_weights,
     )
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=True))
+def fit_test_plates(
+    plates: str,
+    surfaces: list[int] | None = None,
+    constraints: list[Constraint] | None = None,
+    thickness_limits: ThicknessLimits | None = None,
+    field_weights: list[float] | None = None,
+    error_function: Literal["ray", "wavefront"] = "ray",
+    cycles: int = 25,
+    units: Literal["mm", "cm", "in"] | None = None,
+    max_spot_growth_percent: float | None = None,
+    keep_requirements: bool = False,
+) -> dict[str, Any]:
+    """Fit the lens's radii to a shop's test plates with CODE V's TES, optimizing the rest in between; all or nothing.
+
+    `plates` is the path of the list: one radius per line with its name after it,
+    a CSV with a column called radius, or CODE V's PLATES format. The name alone
+    (e.g. "optimax") means a list that ships with CODE V, which needs the user's
+    CODEV_REFERENCE_TOOLS setting. `units` is needed only if the list does not say
+    and the lens's units are wrong for it.
+
+    Every spherical radius of the lens is fitted, frozen ones too, or only
+    `surfaces`. Aspheres, zoomed, coupled and solved radii are left alone, with the
+    reason; a radius that follows another by a pickup gets its plate from it. What
+    is variable now (thicknesses, aspheric coefficients) is optimized between the
+    fits, so make the air gaps variable first (`set_variables`), and repeat the
+    `constraints` and limits the design was optimized with, as in `optimize`:
+    without them the focal length drifts.
+
+    Returns each radius before and after with its plate, the spots and focal length
+    before and after, and the spec sheet if the lens has one. The lens is put back
+    if anything fails, if the largest RMS spot of all fields and zoom positions grows by more
+    than `max_spot_growth_percent`, or, with `keep_requirements`, if a requirement that
+    was met no longer is. A snapshot from before is named in the result.
+    """
+    install = reference.find_install_dir()
+    path = Path(plates.strip().strip('"')).expanduser()
+    own = path.is_file()
+    ships = testplates.is_shipped(path, install) if own else not path.suffix and path.name == str(path)
+    if ships and (off := _reference_off("lists of test plates that ship with CODE V")):
+        return off
+    names: list[str] = []
+    if not own and ships:
+        found, names = testplates.shipped(plates, install)
+        own, path = found is not None, found or path
+    if not own:
+        return {"ok": False, "error_detail": f"There is no file {path}." + (
+            f" The lists that ship with CODE V are: {', '.join(names)}." if names else "")}
+    try:
+        listed = testplates.load(path)
+    except (ValueError, OSError) as exc:
+        return {"ok": False, "error_detail": f"The list {path} could not be read: {exc}"}
+    return testplates.fit(
+        engine, listed, {"file": str(path), **({"title": listed.title} if listed.title else {}), "ships_with_codev": ships}, units,
+        surfaces, {"constraints": [c.model_dump() for c in constraints] if constraints else None,
+                   "thickness_limits": thickness_limits.model_dump() if thickness_limits else None,
+                   "field_weights": field_weights, "error_function": error_function, "cycles": cycles},
+        max_spot_growth_percent, keep_requirements)
 
 
 @mcp.tool(annotations=_read_only())

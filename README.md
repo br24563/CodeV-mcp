@@ -190,15 +190,17 @@ the same names as environment variables. A blank value means the default.
 |---|---|---|---|
 | Idle timeout (minutes) | `CODEV_IDLE_MINUTES` | `20` | Stop CODE V and free the licence seat after this long without a tool call; `0` turns it off |
 | Data folder | `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | Snapshots, plots and the reference data |
-| CODE V install folder | `CODEV_DIR` | from the COM registration | Used only to build the reference data |
-| Manual and glass tools | `CODEV_REFERENCE_TOOLS` | off | Turns on `search_manual`, `read_manual_page`, `lookup_glass`, `search_glass` and `build_reference_data`; see below |
+| CODE V install folder | `CODEV_DIR` | from the COM registration | Where the reference data is built from, and where the vendor catalogs and test-plate lists are |
+| Manual and glass tools | `CODEV_REFERENCE_TOOLS` | off | Turns on `search_manual`, `read_manual_page`, `lookup_glass`, `search_glass`, `build_reference_data`, `find_catalog_lens`, `insert_catalog_lens`, and the test-plate lists that ship with CODE V; see below |
 
 ### Manual and glass tools
 
-These five tools are off unless you turn them on: `search_manual`,
-`read_manual_page`, `lookup_glass`, `search_glass` and `build_reference_data`.
-They send text from the CODE V help and data from the glass catalogs to
-Claude. Keysight's current CODE V licence (EULA section 4.4) bars using the
+These seven tools are off unless you turn them on: `search_manual`,
+`read_manual_page`, `lookup_glass`, `search_glass`, `build_reference_data`,
+`find_catalog_lens` and `insert_catalog_lens`. So is naming a list that ships
+with CODE V in `fit_test_plates`; your own list needs no setting. They send text
+from the CODE V help and data from the glass, vendor lens and test-plate
+catalogs to Claude. Keysight's current CODE V licence (EULA section 4.4) bars using the
 software, which it defines to include its documentation and data, as prompt
 input to generative AI. Whether that covers these tools has not been settled
 with Keysight, so codev-mcp leaves the choice to you: turn the setting on
@@ -332,6 +334,28 @@ run that goes wrong can be undone. The newest 20 automatic snapshots are kept.
 
 **Glass swaps.** `replace_glass` changes one glass on several surfaces, all or
 nothing: if one surface does not take the new glass, the lens is put back.
+
+**Test plates.** `fit_test_plates` puts every spherical radius on a plate of your
+shop's list with CODE V's own fitting (TES), and optimizes what is variable in
+between.
+
+- The list is a text or CSV file with one radius per line and the plate's name
+  after it.
+- Optimize first, make the air gaps variable, and give the same constraints and
+  limits again. Without the constraint, the focal length drifts.
+- Aspheres, zoomed, coupled and solved radii are left alone, each with its
+  reason. A radius that follows another by a pickup gets the same plate.
+- Every radius is read back on its plate. With `max_spot_growth_percent` or
+  `keep_requirements`, a lens that got worse than you allow is put back.
+- CODE V matches radii only. Whether a plate covers the diameter is for the shop
+  to confirm.
+
+**Off-the-shelf lenses.** `find_catalog_lens` looks a part up or searches near a
+focal length and diameter in the 13 vendor catalogs that ship with CODE V.
+`insert_catalog_lens` puts one in your lens, either way round, with its clear and
+edge apertures, and checks every surface against the catalog. The catalogs can be
+out of date, and availability is not checked: compare with the vendor's page
+before you order.
 
 **Manufacturability.** `check_manufacturability` says which elements are hard or
 impossible to make as designed.
@@ -487,6 +511,7 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `optimize` / `get_optimization_result` | Optimization from structured constraints, thickness limits and field weights. Reports the error function, per-cycle history, variables before and after, whether each constraint was met, why AUT stopped, and thickness-limit violations. On a zoom lens: a constraint and a weight for each position, and focal length and spots before and after at each |
 | `global_search` / `get_global_search_result` | Look for different designs with CODE V's Global Synthesis, for minutes or overnight, beside the session; see how far it is, stop it early, and get the solutions as snapshots |
 | `rank_versions` | Rank a search's solutions, or any snapshots, as designed and as built with the same tolerances, side by side, with elements, length and the manufacturability verdict |
+| `fit_test_plates` | Fit the radii to your shop's list of test plates with CODE V's TES, optimizing the rest in between under your constraints; each radius before and after with its plate, and the performance and requirements before and after |
 | `start_long_command` / `poll_long_command` / `stop_long_command` | Optimization and other long runs; a snapshot is taken first |
 | `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions. Confirmed by read-back, all or nothing |
 | `tolerance_analysis` | TOR on RMS wavefront or MTF, in sensitivity mode (the lens's tolerances) or inverse mode (a full budget that `set_tolerances` accepts). Gives per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most. Leaves the lens's tolerances as they were |
@@ -496,6 +521,8 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `search_manual` / `read_manual_page` | Full-text search of the CODE V help, then read a page |
 | `lookup_glass` | nd, Vd, CTE, transmission range, properties and availability for a glass, with a tier that compares across catalogs |
 | `search_glass` | Glasses near an (nd, Vd) point, nearest first or by availability tier, discontinued left out by default |
+| `find_catalog_lens` | Look up an off-the-shelf lens by part number, or search the vendor catalogs near a focal length and diameter |
+| `insert_catalog_lens` | Insert such a lens, either way round, with its real apertures; confirmed by read-back, all or nothing |
 
 **About the glass data:**
 

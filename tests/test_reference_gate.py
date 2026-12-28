@@ -22,6 +22,9 @@ GATED = [
     ("lookup_glass", {"name": "TESTBK7"}),
     ("search_glass", {"nd": 1.5168, "vd": 64.17}),
     ("build_reference_data", {"wait_seconds": 0}),
+    ("find_catalog_lens", {"part": "1001"}),
+    ("insert_catalog_lens", {"part": "1001", "at": 2}),
+    ("fit_test_plates", {"plates": "acme"}),
 ]
 
 
