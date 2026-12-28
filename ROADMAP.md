@@ -199,8 +199,9 @@ widen the range of lenses. In this order, one at a time:
 - [x] **Handoff to manufacturing**: test-plate fitting, vendor catalog lenses
   (#15), and a report with the prescription, tolerances and yield.
 - [ ] **A pilot** with three to five designers on their own lenses, noting
-  where they fall back to `run_command` or give up. Their notes reorder what
-  comes next.
+  where they fall back to `run_command` or give up. The guide,
+  tasks and feedback form are in [docs/pilot.md](docs/pilot.md). Their notes
+  reorder what comes next.
 
 Tools that read the data CODE V ships, such as its vendor catalogs, stay off
 until the user turns them on, like the manual and glass tools.
