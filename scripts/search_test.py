@@ -15,6 +15,7 @@ Takes two licence seats per part. CODE V can take a minute to start, so a part t
 """
 
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -229,15 +230,20 @@ def main() -> int:
     print("codev_mcp from", codev_mcp.__file__)
     for name in names:
         print(f"-- {name}")
-        with tempfile.TemporaryDirectory(prefix="codev-search-", ignore_cleanup_errors=True) as tmp:
-            server.engine = CodeVEngine(start_dir=tmp, idle_seconds=None)
-            try:
-                PARTS[name]()
-            finally:
-                search.shutdown(server.engine)
-                ranking.shutdown(server.engine)
-                server.engine.stop()
-                server.engine.shutdown()
+        tmp = tempfile.mkdtemp(prefix="codev-search-")
+        server.engine = CodeVEngine(start_dir=tmp, idle_seconds=None)
+        try:
+            PARTS[name]()
+        finally:
+            search.shutdown(server.engine)
+            ranking.shutdown(server.engine)
+            server.engine.stop()
+            server.engine.shutdown()
+            for _ in range(20):  # CODE V keeps its starting directory open briefly after stopping
+                shutil.rmtree(tmp, ignore_errors=True)
+                if not Path(tmp).exists():
+                    break
+                time.sleep(0.5)
     print("FAILED: " + "; ".join(failures) if failures else "all passed")
     return 1 if failures else 0
 
