@@ -82,6 +82,7 @@ SCRIPT = [
     ("search_glass", {"nd": 1.5168, "vd": 64.17}, False),
     ("get_optimization_result", {}, False),
     ("get_monte_carlo_result", {"wait_s": 0}, False),
+    ("get_global_search_result", {}, False),
     # engine via the fake
     ("start_session", {}, True),
     ("attach_to_window", {}, False),  # refused while a background session runs
@@ -127,6 +128,10 @@ SCRIPT = [
     ("save_snapshot", {"label": "bad label!"}, False),  # raises inside the engine: `exception`
     ("save_snapshot", {"label": "s1"}, True),
     ("list_snapshots", {}, True),
+    ("global_search", {"minutes": 0}, False),
+    ("global_search", {"minutes": 1}, None),
+    ("rank_versions", {"snapshots": ["nope"]}, False),
+    ("rank_versions", {"snapshots": ["s1"], "include_current": True}, True),  # not rankable by the fake, which says why
     ("restore_snapshot", {"label": "nope"}, False),
     ("restore_snapshot", {"label": "s1"}, None),
     ("delete_snapshot", {"label": "s1"}, True),
