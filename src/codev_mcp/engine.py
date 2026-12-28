@@ -1131,10 +1131,18 @@ class Ops:
         self.cv = cv
         self._log = log
 
-    def cmd(self, text: str) -> dict:
+    def cmd(self, text: str, timeout_s: float | None = None) -> dict:
+        """Run a command. ``timeout_s`` is CODE V's own limit for this one, in place of the session's."""
         LOGGER.info("command %s", clip(text))
         e0, w0 = len(self._log.errors), len(self._log.warnings)
-        output = str(self.cv.Command(text) or "")
+        previous = self.cv.CommandTimeout if timeout_s else None
+        if timeout_s:
+            self.cv.CommandTimeout = int(timeout_s * 1000)
+        try:
+            output = str(self.cv.Command(text) or "")
+        finally:
+            if timeout_s:
+                self.cv.CommandTimeout = previous
         return {
             "output": output,
             "errors": self._log.errors[e0:],

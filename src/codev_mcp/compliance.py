@@ -475,6 +475,20 @@ def examine(ops: Ops, sheet: dict[str, Any], copy: Path) -> dict[str, Any]:
     return {"lens": about, **_verdict(rows), "requirements": rows, "remarks": remarks}
 
 
+def examine_own(engine: CodeVEngine, ops: Ops, copy: Path) -> dict[str, Any] | None:
+    """The session's lens against the spec sheet of its own title, inside an existing COM call; None if it has none."""
+    try:
+        sheet = requirements.sheet_of(engine, requirements.title_of(ops))
+    except SheetError:
+        return None
+    if not sheet["requirements"]:
+        return None
+    try:
+        return {"spec_sheet": sheet["lens"], **examine(ops, sheet, copy)}
+    except LensChanged as exc:
+        raise RuntimeError(exc.result["error_detail"]) from None
+
+
 # -- the tools -------------------------------------------------------------------
 
 

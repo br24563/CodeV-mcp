@@ -44,6 +44,14 @@ _Avoid_: cemented surface (for the pair), glue line
 A glass's availability on one scale for all catalogs: preferred, standard, inquiry, discontinued or unknown.
 _Avoid_: availability code (the catalog's own), status
 
+**Test plate**:
+A glass gauge of known radius that a shop holds a polished surface against. A radius is on a plate when it equals one in the shop's list; the lens is fitted when every radius that can be is.
+_Avoid_: test glass, master, tooling
+
+**Catalog lens**:
+An off-the-shelf lens from a vendor's catalog as it ships with CODE V, known by vendor and part number.
+_Avoid_: stock lens, OTS component
+
 **Decenter kind**:
 What a decentered or tilted surface does to those after it: basic (they follow), decenter-and-return (they do not), bend (they follow the reflected axis), reverse (undoes a basic one) or return (back in line with an earlier surface).
 _Avoid_: decenter type, and "return" for decenter-and-return

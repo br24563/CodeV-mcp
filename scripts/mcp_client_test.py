@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -52,6 +53,10 @@ async def main(work: str) -> int:
             ok &= len((await call("search_manual", query="glass expert", limit=3))["results"]) > 0
             ok &= (await call("lookup_glass", name="NBK7_SCHOTT"))["matches"][0]["name"] == "NBK7"
             ok &= (await call("search_glass", nd=1.62, vd=36.4, limit=3))["ok"]
+            # Every vendor catalog answers without CODE V; print only whether it did (the data is the vendors').
+            found = payload(await session.call_tool("find_catalog_lens", {"part": "49353", "vendor": "Edmund"}))
+            print("--- find_catalog_lens", found["ok"])
+            ok &= found["ok"] and found["parts"][0]["efl"] == 35.0
             ok &= (await call("session_status"))["running"] is False
             ok &= (await call("open_lens", path="cv_lens:cooke1"))["ok"]
             ok &= (await call("get_system_summary"))["ok"]
@@ -189,6 +194,15 @@ async def main(work: str) -> int:
             ok &= undo["ok"] and (await call("evaluate", expression="(THI S2)"))["value"] == pre
             ok &= any(x["label"] == long["snapshot"] for x in (await call("list_snapshots"))["snapshots"])
             ok &= (await call("delete_snapshot", label=long["snapshot"]))["ok"]
+            # The radii on made-up test plates, 1% apart; then an achromat behind the lens.
+            with tempfile.TemporaryDirectory() as folder:
+                plates = Path(folder) / "plates.txt"
+                plates.write_text("\n".join(f"{5 * 1.01 ** k:.3f} T{k}" for k in range(700)))
+                fit = await call("fit_test_plates", plates=str(plates), constraints=[{"quantity": "EFL", "equals": 50}])
+            ok &= fit["ok"] and len(fit["fitted"]) == 6 and all(f["plate"] for f in fit["fitted"])
+            put = await call("insert_catalog_lens", part="49353", at=7, vendor="Edmund", reversed=True, space_before=30)
+            ok &= put["ok"] and put["orientation"]["reversed"] is True
+
             ok &= (await call("stop_session"))["ok"]
             print("MCP CLIENT TEST", "PASSED" if ok else "FAILED")
             return 0 if ok else 1
