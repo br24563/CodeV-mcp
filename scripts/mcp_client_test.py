@@ -6,8 +6,10 @@
 import asyncio
 import json
 import os
+import shutil
 import sys
 import tempfile
+import time
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -193,5 +195,13 @@ async def main(work: str) -> int:
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="codev-client-", ignore_cleanup_errors=True) as folder:
-        raise SystemExit(asyncio.run(main(folder)))
+    folder = tempfile.mkdtemp(prefix="codev-client-")
+    try:
+        code = asyncio.run(main(folder))
+    finally:
+        for _ in range(20):  # CODE V keeps its starting directory open briefly after stopping
+            shutil.rmtree(folder, ignore_errors=True)
+            if not os.path.exists(folder):
+                break
+            time.sleep(0.5)
+    raise SystemExit(code)
