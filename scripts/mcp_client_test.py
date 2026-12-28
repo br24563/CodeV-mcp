@@ -199,6 +199,10 @@ async def main(work: str) -> int:
                 plates = Path(folder) / "plates.txt"
                 plates.write_text("\n".join(f"{5 * 1.01 ** k:.3f} T{k}" for k in range(700)))
                 fit = await call("fit_test_plates", plates=str(plates), constraints=[{"quantity": "EFL", "equals": 50}])
+                report = await call("write_handoff_report", path=str(Path(folder) / "lens.html"), note="A test")
+                ok &= report["ok"] and Path(report["report"]).stat().st_size > 50_000 and Path(report["prescription"]).is_file()
+                ok &= (await call("write_handoff_report", path=str(Path(folder) / "lens.html")))["ok"] is False  # it is there
+                ok &= (await call("delete_snapshot", label=report["lens_version"]["snapshot"]))["ok"]
             ok &= fit["ok"] and len(fit["fitted"]) == 6 and all(f["plate"] for f in fit["fitted"])
             put = await call("insert_catalog_lens", part="49353", at=7, vendor="Edmund", reversed=True, space_before=30)
             ok &= put["ok"] and put["orientation"]["reversed"] is True

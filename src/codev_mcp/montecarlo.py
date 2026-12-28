@@ -291,6 +291,8 @@ def start(engine: CodeVEngine, trials: int, metric: str, frequency: float | None
         "tolerances": prep["tolerances"], "setup_notes": prep["setup_notes"], "started": time.time(),
         "solves": prep["solves"], "nominal": prep["nominal"], "nominal_problem": prep["nominal_problem"],
         "errors": list(started.get("errors", [])), "warnings": list(started.get("warnings", [])),
+        "measured_at": ({"frequency": frequency, "azimuth": azimuth} if metric == "mtf" else
+                        {"percent": 80.0 if percent is None else percent} if metric == "encircled_energy" else {}),
         "session": engine.session_id,
     }
     return result(engine, wait_s)
@@ -364,7 +366,7 @@ def result(engine: CodeVEngine, wait_s: float) -> dict:
     listing = parse_listing(listing_text)
     errors = job["errors"] + done.get("errors", [])
     warnings = job["warnings"] + done.get("warnings", [])
-    report: dict[str, Any] = {"metric": job["metric"], "units": METRICS[job["metric"]][1],
+    report: dict[str, Any] = {"metric": job["metric"], "units": METRICS[job["metric"]][1], **job["measured_at"],
                               "tolerances": job["tolerances"], "seconds": round(time.time() - job["started"], 1)}
     if paths["dat"].is_file():
         try:

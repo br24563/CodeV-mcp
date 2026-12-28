@@ -149,6 +149,7 @@ SCRIPT = [
     ("fit_test_plates", {"plates": "{tmp}/none.csv"}, False),
     ("find_catalog_lens", {"part": "1001"}, False),
     ("insert_catalog_lens", {"part": "1001", "at": 2}, False),
+    ("write_handoff_report", {"path": "{tmp}/report.pdf"}, False),
     ("save_lens", {"path": "{tmp}/lens.len"}, True),
     ("start_long_command", {"command": "AUT; GO", "snapshot": False}, True),
     ("poll_long_command", {"wait_s": 1}, True),

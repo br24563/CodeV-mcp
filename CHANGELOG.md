@@ -99,6 +99,13 @@ described in the README's Support section.
   constraints. Every radius is read back on its plate, with the performance and the
   requirements before and after. Aspheres, zoomed, coupled and solved radii are left
   alone with the reason, and a lens worse than you allow is put back.
+- **Handoff report.** `write_handoff_report` writes a page for a manufacturer, which
+  opens in any browser and prints, and the prescription as a CSV file: layout,
+  prescription with sign conventions, thicknesses, zoom spacings, tolerances, the
+  verdicts on requirements and manufacturability, and as-built performance and yield if
+  they were run for this very lens. What was not run is said to be missing. Existing
+  files are kept unless you ask. `monte_carlo`'s result now also names the frequency or
+  energy it was run for.
 - **Off-the-shelf lenses.** `find_catalog_lens` looks up a part, or searches near a
   focal length and diameter, in the vendor catalogs that ship with CODE V.
   `insert_catalog_lens` puts it in the lens, either way round, with its clear and
