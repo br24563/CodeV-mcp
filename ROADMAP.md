@@ -196,7 +196,7 @@ widen the range of lenses. In this order, one at a time:
   and optimization with a target, weight and variables for each.
 - [x] **Global search**, run unattended, with the candidates ranked by their
   as-built performance as well as the nominal one.
-- [ ] **Handoff to manufacturing**: test-plate fitting, vendor catalog lenses
+- [x] **Handoff to manufacturing**: test-plate fitting, vendor catalog lenses
   (#15), and a report with the prescription, tolerances and yield.
 - [ ] **A pilot** with three to five designers on their own lenses, noting
   where they fall back to `run_command` or give up. Their notes reorder what

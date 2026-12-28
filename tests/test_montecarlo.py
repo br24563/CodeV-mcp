@@ -153,6 +153,14 @@ def test_run_against_the_fake(make_engine):
     assert montecarlo.result(eng, 0)["ok"] is False  # nothing pending any more
 
 
+def test_the_result_says_what_the_metric_was_measured_at(make_engine):
+    eng, factory = make_engine()
+    eng.start()
+    fake = _ready(factory)
+    rep = montecarlo.start(eng, 4, "mtf", 30.0, "rad", None, None, 0.0125, 5)
+    assert rep["frequency"] == 30.0 and rep["azimuth"] == "rad" and "percent" not in rep, rep
+
+
 def test_everything_is_frozen_not_only_radii_thicknesses_and_glasses(make_engine):
     # CCY, THC and GLC leave aspheric and zoomed variables free, and CODE V rejects GLC SA on mirrors.
     eng, factory = make_engine()

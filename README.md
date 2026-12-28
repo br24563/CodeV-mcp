@@ -189,7 +189,7 @@ the same names as environment variables. A blank value means the default.
 | Setting | Variable | Default | Meaning |
 |---|---|---|---|
 | Idle timeout (minutes) | `CODEV_IDLE_MINUTES` | `20` | Stop CODE V and free the licence seat after this long without a tool call; `0` turns it off |
-| Data folder | `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | Snapshots, plots and the reference data |
+| Data folder | `CODEV_MCP_DATA` | `%USERPROFILE%\codev-mcp` | Snapshots, plots, reports and the reference data |
 | CODE V install folder | `CODEV_DIR` | from the COM registration | Where the reference data is built from, and where the vendor catalogs and test-plate lists are |
 | Manual and glass tools | `CODEV_REFERENCE_TOOLS` | off | Turns on `search_manual`, `read_manual_page`, `lookup_glass`, `search_glass`, `build_reference_data`, `find_catalog_lens`, `insert_catalog_lens`, and the test-plate lists that ship with CODE V; see below |
 
@@ -357,6 +357,23 @@ edge apertures, and checks every surface against the catalog. The catalogs can b
 out of date, and availability is not checked: compare with the vendor's page
 before you order.
 
+**Handoff report.** `write_handoff_report` writes one web page for a manufacturer, to
+read in any browser or print, and the prescription beside it as a CSV file with
+every digit.
+
+- It has the layout, prescription and sign conventions, clear diameters, aspheric
+  coefficients with sags to check them against, element and edge thicknesses, zoom
+  spacings, tolerances with units, what CODE V says about discontinued glasses, and
+  the verdicts on your requirements and on manufacturability.
+- Expected as-built performance and yield are in it if you ran
+  `tolerance_analysis` and `monte_carlo` on this very lens since the server
+  started. If the lens changed afterwards, they are left out and the report says so.
+- Nothing is estimated: a section that was not run says that it was not.
+- Reports go to `reports` in the data folder unless you name a file. A file that is
+  there is kept unless you ask for it to be overwritten.
+- It is a design summary, not a certified drawing. Coatings, surface quality,
+  glass grades and the like are not in it.
+
 **Manufacturability.** `check_manufacturability` says which elements are hard or
 impossible to make as designed.
 
@@ -516,6 +533,7 @@ is also marked `isError`, so clients and their logs show the call as failed.
 | `list_tolerances` / `set_tolerances` / `delete_tolerances` | The lens's tolerances and compensators, with units and qualifiers (e.g. `R` on cemented rolls): CODE V's default set, single entries, deletions. Confirmed by read-back, all or nothing |
 | `tolerance_analysis` | TOR on RMS wavefront or MTF, in sensitivity mode (the lens's tolerances) or inverse mode (a full budget that `set_tolerances` accepts). Gives per-field expected performance with tolerances (97.7%), cumulative probabilities, compensator range, and the tolerances that matter most. Leaves the lens's tolerances as they were |
 | `monte_carlo` / `get_monte_carlo_result` | TOLMONTE on spot size, MTF, Strehl or encircled energy: per-field spread over random builds, and yield against a threshold, compensated on the back focus or chosen variables. Runs on a copy of the lens |
+| `write_handoff_report` | A report of the lens for a manufacturer, as a page to print and the prescription as CSV: drawing, prescription, thicknesses, tolerances, verdicts, as-built performance and yield if they were run, and what is missing |
 | `build_reference_data` | Build the manual and glass reference data from your install, in the background, with no licence |
 | `reference_status` | Whether the reference data is built, what it holds, and a running build's progress |
 | `search_manual` / `read_manual_page` | Full-text search of the CODE V help, then read a page |

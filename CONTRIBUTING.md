@@ -87,6 +87,7 @@ change before opening a pull request, and say which you ran. All but
 | `manufacturability_test` | Edge thicknesses on the Cooke triplet against a hand calculation, with user and edge apertures, and against what AUT's minimum edge holds; cemented pairs, and a layer of cement whose radii do not match; margins, diameters that grew since a snapshot, the spec sheet's thicknesses; glass swaps on the double Gauss and a zoom lens, with a failed one leaving the lens identical. `--sweep` runs the check on every sample lens (`--sweep 1/2` and `2/2` side by side) and lists what it flags |
 | `testplate_test` | `fit_test_plates` with made-up lists: every radius exactly on a plate and the focal length held on the Cooke triplet and the double Gauss; aspheres, coupled, zoomed and picked-up radii; a lens in inches; refusals that leave the lens identical. `shipped` reads CODE V's own lists and prints counts only. The parts can run side by side (`testplate_test.py triplet`) |
 | `catalog_lens_test` | `find_catalog_lens` over every vendor catalog (counts only) and `insert_catalog_lens`: the achromat of #15 both ways round, the lens around it left as it was. `every` inserts parts of each vendor and kind (`every 1/3` to `3/3` side by side) |
+| `handoff_test` | Reports of a toleranced triplet, a zoom lens, aspheres and a mirror system. Every number of the triplet's report that CODE V lists is compared with that listing, and sags with the equation the report states. The parts can run side by side; `--keep FOLDER` keeps the reports to look at |
 | `asphere_test` | `set_asphere` and `set_decenter` by their physics: a parabolic mirror's axial spot, sags against the surface equations worked out in the script, a 45 degree fold mirror, the signs of the tilts. Every type and kind undone leaves the lens identical, and so does every refusal. `optimize` finds the parabola from a sphere. `--sweep` compares the shapes and decenters of every sample lens with CODE V's database and listing (`--sweep 1/2` and `2/2` side by side) |
 | `focus_test` | `get_mtf_through_focus` against `get_mtf` with the image or the object moved by hand, in image and object space; the best focus against its neighbours, the depth against its threshold, the direction on a parabolic mirror; object-space magnifications against chief rays traced in the script; both quantities in the spec sheet. The lens is identical after each. `--sweep` does a short curve on every sample lens (`--sweep 1/2` and `2/2` side by side) |
 | `reverse_test` | `reverse_system` twice on six lenses, against the original; wavefront error in reverse at finite distances; tolerances, variables, couplings and apertures on their surfaces; refusals, and CODE V stopping halfway, that leave the lens identical. `--sweep` reverses every sample lens twice (`--sweep 1/3`, `2/3` and `3/3` side by side) |
@@ -215,6 +216,8 @@ The `v*` tag runs `release.yml`:
   checks what it did
 - `src/codev_mcp/catalog_lenses.py`: the vendor lens catalogs, read where CODE V
   keeps them, and inserting a part
+- `src/codev_mcp/handoff.py`: the handoff report, and the last tolerancing runs it can
+  show, each kept with the lens it was for
 - `src/codev_mcp/toldata.py`: tolerances and compensators in the lens, with
   read-back
 - `src/codev_mcp/tolerance.py`: TOR sensitivity analysis (listing parser)

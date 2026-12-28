@@ -52,6 +52,10 @@ _Avoid_: test glass, master, tooling
 An off-the-shelf lens from a vendor's catalog as it ships with CODE V, known by vendor and part number.
 _Avoid_: stock lens, OTS component
 
+**Handoff report**:
+The design summary of one lens for a manufacturer: a page to print and the prescription as a table. Not a certified drawing. A section that was not run says so.
+_Avoid_: drawing, datasheet, specification
+
 **Decenter kind**:
 What a decentered or tilted surface does to those after it: basic (they follow), decenter-and-return (they do not), bend (they follow the reflected axis), reverse (undoes a basic one) or return (back in line with an earlier surface).
 _Avoid_: decenter type, and "return" for decenter-and-return

@@ -21,7 +21,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from codev_mcp import __version__
-from codev_mcp import (analyses, build_data, catalog_lenses, compliance, doctor, edits, focus, inputs, logs, manufacturability, montecarlo,
+from codev_mcp import (analyses, build_data, catalog_lenses, compliance, doctor, edits, focus, handoff, inputs, logs, manufacturability, montecarlo,
                        orphans, plots, ranking, reference, requirements as spec_sheets, reverse, search, settings, shape_edits, shapes,
                        snapshots, support, sysdata, testplates, toldata, variables, zoom_edits, zooms as zoom_positions)
 from codev_mcp import tolerance as tolerancing
@@ -83,6 +83,11 @@ After a change of shape, and before calling a design finished, run
 extreme proportions, and with `snapshot` the diameters that grew. Its default
 limits are rules of thumb. Its verdict covers only what was judged: give what is in
 `not_judged` beside it, never as fine.
+
+When the user is ready to have the lens quoted or made, `write_handoff_report` writes the page and
+prescription file for the manufacturer. Run `check_requirements`, `tolerance_analysis` and `monte_carlo`
+(with a threshold) on the final lens first: it shows them only for the very lens it is written for, and
+says what is missing. Pass that on, and that it is a design summary, not a certified drawing.
 
 Use `plot` to look at the design: `layout` shows element shapes, edge
 thicknesses and ray paths that the numbers alone do not, and `ray_fan` or
@@ -1778,7 +1783,9 @@ def tolerance_analysis(
     ranked by their effect (value, change for plus and minus errors,
     compensator moves). Also names the worst field.
     """
-    return tolerancing.run(engine, criterion, frequency, azimuth, top, wait_s, mode, degradation)
+    result = tolerancing.run(engine, criterion, frequency, azimuth, top, wait_s, mode, degradation)
+    handoff.remember(engine, "tolerances", result)
+    return result
 
 
 @mcp.tool(annotations=_changes(destructive=False, idempotent=False))
@@ -1812,15 +1819,54 @@ def monte_carlo(
     0.5 s per trial for a triplet. If it is still running after `wait_s`, call
     `get_monte_carlo_result`.
     """
-    return montecarlo.start(engine, trials, metric, frequency, azimuth, percent,
-                            [c.model_dump() for c in compensators] if compensators is not None else None,
-                            threshold, wait_s)
+    result = montecarlo.start(engine, trials, metric, frequency, azimuth, percent,
+                              [c.model_dump() for c in compensators] if compensators is not None else None,
+                              threshold, wait_s)
+    handoff.remember(engine, "monte carlo", result)
+    return result
 
 
 @mcp.tool(annotations=_changes(destructive=False, idempotent=False))
 def get_monte_carlo_result(wait_s: float = 240.0) -> dict[str, Any]:
     """Wait for a running monte_carlo and return its report (as monte_carlo does)."""
-    return montecarlo.result(engine, wait_s)
+    result = montecarlo.result(engine, wait_s)
+    handoff.remember(engine, "monte carlo", result)
+    return result
+
+
+@mcp.tool(annotations=_changes(destructive=True, idempotent=False))
+def write_handoff_report(
+    path: str | None = None,
+    note: str | None = None,
+    overwrite: bool = False,
+    min_edge: float | None = None,
+    min_center: float | None = None,
+    max_diameter_to_thickness: float | None = None,
+    max_thickness_to_diameter: float | None = None,
+    min_air_gap: float | None = None,
+) -> dict[str, Any]:
+    """Write a report of the lens for a manufacturer: a web page to read or print, and the prescription as a CSV file.
+
+    It has first-order data, fields and wavelengths, the layout, the
+    prescription with clear diameters, aspheric coefficients with every digit
+    and the sign conventions, element and edge thicknesses, zoom spacings,
+    tolerances, the verdicts of `check_requirements` and
+    `check_manufacturability` (the limits here are that tool's, in lens units:
+    give the supplier's), nominal image quality, and the last
+    `tolerance_analysis` and `monte_carlo` if they were run for this very lens
+    since the server started. Nothing is estimated: `sections` says what is
+    missing. So run those first, `monte_carlo` with a `threshold` for a yield.
+
+    `path` is an absolute path ending in .html, with the CSV beside it; without
+    it the report goes to `reports` in the data folder under the lens's title.
+    `note` is printed at the top. Existing files are kept unless `overwrite`,
+    which replaces only reports that codev-mcp wrote. A snapshot of the lens is
+    taken, and named in the report. It is a design summary, not a certified
+    drawing: tell the user so, and what is missing from it.
+    """
+    return handoff.write(engine, get_surface_table, path, note, overwrite, {
+        "min_edge": min_edge, "min_center": min_center, "max_diameter_to_thickness": max_diameter_to_thickness,
+        "max_thickness_to_diameter": max_thickness_to_diameter, "min_air_gap": min_air_gap})
 
 
 # -- long-running commands ----------------------------------------------------
